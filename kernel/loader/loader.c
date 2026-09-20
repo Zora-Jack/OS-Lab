@@ -10,6 +10,9 @@ uint64_t load_task_img(int taskid)
      * 1. [p1-task3] load task from image via task id, and return its entrypoint
      * 2. [p1-task4] load task via task name, thus the arg should be 'char *taskname'
      */
-
-    return 0;
+    int start_point = 1+(taskid+1)*15;
+    int length = 15;
+    uint64_t dest_memory = TASK_MEM_BASE+taskid*TASK_SIZE;
+    bios_sd_read(dest_memory,length,start_point);
+    return dest_memory;
 }

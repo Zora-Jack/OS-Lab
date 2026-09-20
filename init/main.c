@@ -75,18 +75,50 @@ int main(void)
 
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
-
-    while (1)
+    int taskid=0;
+    int has_digit=0;
+    int invalid=0;
+    uint64_t dest_memory;
+    unsigned int tasknum =
+    *(volatile unsigned short *)0x502001fa;
+    while (tasknum>0 && tasknum <= TASK_MAXNUM)
     {
-        int ch = bios_getchar();
-        if (ch != -1)
-        {
-            bios_putchar(ch);
+        int ch=bios_getchar();
+        if (ch==-1){
+            continue;
+        }
+        else if(ch>='0'&&ch<='9'){
+            has_digit=1;
+            if (!invalid){
+                int next = taskid*10+(ch-'0');
+                if(next<tasknum){
+                taskid=next;
+                }
+                else{
+                    invalid=1;
+                }
+            }
+        }
+        else if (ch=='\n'||ch=='\r'){
+            if (has_digit && !invalid &&
+                taskid >= 0 && taskid < tasknum) {
+                dest_memory = load_task_img(taskid);
+                void (*app_entry)(void) = (void(*)(void))dest_memory;
+                app_entry();
+            }
+            taskid=0;
+            has_digit=0;
+            invalid=0;
+            
+        }
+        else{
+            invalid=1;
         }
     }
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
+    
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     while (1)
