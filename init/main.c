@@ -13,6 +13,7 @@ char buf[VERSION_BUF];
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
+unsigned int tasknum;
 
 static int bss_check(void)
 {
@@ -40,6 +41,24 @@ static void init_task_info(void)
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
+    volatile unsigned char *meta = (volatile unsigned char *)0x502001f6;
+
+    uint32_t app_info_offset = (uint32_t) meta[0]|
+                                ((uint32_t) meta[1]<<8)|
+                                ((uint32_t) meta[2]<<16)|
+                                ((uint32_t) meta[3]<<24);
+    
+    tasknum = (unsigned int) meta[4]|((unsigned int)meta[5]<<8);
+    uint32_t info_size=tasknum*sizeof(task_info_t);
+    uint32_t start_sector=app_info_offset/SECTOR_SIZE;
+    uint32_t offset_in_sector=app_info_offset%SECTOR_SIZE;
+    uint32_t sector_count=NBYTES2SEC(offset_in_sector+info_size);
+
+    static uint8_t info_buffer[NBYTES2SEC(TASK_MAXNUM*sizeof(task_info_t)+SECTOR_SIZE-1)*SECTOR_SIZE]__attribute__((aligned(512)));
+
+    bios_sd_read((unsigned)(uintptr_t)info_buffer,sector_count,start_sector);
+    memcpy((uint8_t*)tasks,info_buffer+offset_in_sector,info_size);
+
 }
 
 /************************************************************/
@@ -75,41 +94,53 @@ int main(void)
 
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
-    int taskid=0;
-    int has_digit=0;
+    char taskname[32];
+    unsigned int name_len =0;
     int invalid=0;
-    uint64_t dest_memory;
-    unsigned int tasknum =
-    *(volatile unsigned short *)0x502001fa;
+    
     while (tasknum>0 && tasknum <= TASK_MAXNUM)
     {
         int ch=bios_getchar();
         if (ch==-1){
             continue;
         }
-        else if(ch>='0'&&ch<='9'){
-            has_digit=1;
+        
+        if (ch=='\n'||ch=='\r'){
+            bios_putstr("\n\r");
+            if (invalid){
+                bios_putstr("Invalid application name.\n\r");
+            }
+            else if (name_len>0) {
+                taskname[name_len]='\0';
+                uint64_t entry = load_task_img(taskname);
+                if (entry!=0){
+                    void(*app_entry)(void)=(void(*)(void))entry;
+                    app_entry();
+                }
+                else{
+                    bios_putstr("Application not found or could not be loaded.\n\r");
+                }
+            }
+            name_len=0;
+            invalid=0;
+            
+        }
+        else if(ch>=32&&ch <=126) {
             if (!invalid){
-                int next = taskid*10+(ch-'0');
-                if(next<tasknum){
-                taskid=next;
+                if (name_len<sizeof(taskname)-1){
+                    taskname[name_len++]=(char)ch;
+                    bios_putchar(ch);
                 }
                 else{
                     invalid=1;
                 }
             }
         }
-        else if (ch=='\n'||ch=='\r'){
-            if (has_digit && !invalid &&
-                taskid >= 0 && taskid < tasknum) {
-                dest_memory = load_task_img(taskid);
-                void (*app_entry)(void) = (void(*)(void))dest_memory;
-                app_entry();
+        else if (ch == '\b' || ch == 127) {
+            if (!invalid && name_len > 0) {
+                name_len--;
+                bios_putstr("\b \b");
             }
-            taskid=0;
-            has_digit=0;
-            invalid=0;
-            
         }
         else{
             invalid=1;

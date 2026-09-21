@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #define IMAGE_FILE "./image"
 #define ARGS "[--extended] [--vm] <bootblock> <executable-file> ..."
@@ -14,6 +15,7 @@
 #define BOOT_LOADER_SIG_OFFSET 0x1fe
 #define OS_SIZE_LOC (BOOT_LOADER_SIG_OFFSET - 2)
 #define APP_NUM_LOC (OS_SIZE_LOC-2)
+#define APP_INFO_LOC (APP_NUM_LOC-4)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
 
@@ -21,6 +23,10 @@
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
+    char name[32];
+    uint32_t imageoffset;
+    uint32_t app_size;
+    uint64_t app_entry_loc;
 
 } task_info_t;
 
@@ -82,6 +88,10 @@ int main(int argc, char **argv)
 static void create_image(int nfiles, char *files[])
 {
     int tasknum = nfiles - 2;
+
+    if (tasknum > TASK_MAXNUM) {
+        error("too many applications\n");
+    }
     int nbytes_kernel = 0;
     int phyaddr = 0;
     FILE *fp = NULL, *img = NULL;
@@ -104,6 +114,17 @@ static void create_image(int nfiles, char *files[])
         /* read ELF header */
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
+        
+
+        if (taskidx>=0){
+            taskinfo[taskidx].app_entry_loc=ehdr.e_entry;
+            taskinfo[taskidx].imageoffset=phyaddr;
+            if (strlen(*files) >= sizeof(taskinfo[taskidx].name)) {
+                error("application name too long: %s\n", *files);
+            }
+
+            strcpy(taskinfo[taskidx].name, *files);
+        }
 
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
@@ -121,6 +142,10 @@ static void create_image(int nfiles, char *files[])
                 nbytes_kernel += get_filesz(phdr);
             }
         }
+        if (taskidx>=0){
+            taskinfo[taskidx].app_size=phyaddr-taskinfo[taskidx].imageoffset;
+        }
+        
 
         /* write padding bytes */
         /**
@@ -129,15 +154,13 @@ static void create_image(int nfiles, char *files[])
          *  occupies the same number of sectors
          * 2. [p1-task4] only padding bootblock is allowed!
          */
-        int slot_end = SECTOR_SIZE + fidx * SECTOR_NUM * SECTOR_SIZE;
-        if (fidx == 0 && phyaddr > APP_NUM_LOC) {
-            error("bootblock overlaps image metadata\n");
-        }
+        if (fidx == 0) {
+            if (phyaddr > APP_INFO_LOC) {
+                error("bootblock overlaps image metadata\n");
+            }
 
-        if(phyaddr > slot_end) {
-            error("%s:exceeds fixed slot size\n",*files);
+            write_padding(img, &phyaddr, SECTOR_SIZE);
         }
-        write_padding(img,&phyaddr,slot_end);
         
 
         fclose(fp);
@@ -224,15 +247,37 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
+
+    //写入app_info
+    long app_info_offset = ftell(img);
+    if (app_info_offset<0){
+        error("cannot get app info offset\n");
+    }
+    if ((uint64_t)app_info_offset > UINT32_MAX) {
+        error("app info offset exceeds 32-bit field\n");
+    }
+
+
+    fwrite(taskinfo,sizeof(task_info_t),tasknum,img);
+    //加载app_info偏移
+    fseek(img, APP_INFO_LOC, SEEK_SET);
+
+    uint32_t offset = (uint32_t)app_info_offset;
+    for (int i = 0; i < 4; ++i) {
+        fputc((offset >> (8 * i)) & 0xff, img);
+    }
+
+
     //加载应用数量
     fseek(img,APP_NUM_LOC,SEEK_SET);
     fputc(tasknum & 0xff,img);
     fputc((tasknum >> 8) &0xff,img);
 
     //加载内核占用扇区
+    int kernel_sectors=NBYTES2SEC(nbytes_kernel);
     fseek(img,OS_SIZE_LOC,SEEK_SET);
-    fputc(SECTOR_NUM&0xff,img);
-    fputc((SECTOR_NUM>>8)&0xff,img);
+    fputc(kernel_sectors&0xff,img);
+    fputc((kernel_sectors>>8)&0xff,img);
 
     fseek(img,BOOT_LOADER_SIG_OFFSET,SEEK_SET);
     fputc(BOOT_LOADER_SIG_1,img);
