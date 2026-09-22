@@ -7,9 +7,9 @@
 #include <string.h>
 #include <stdint.h>
 
-#define IMAGE_FILE "./image"
+#define KERNEL_IMAGE_FILE "./kernel_image"
+#define APP_IMAGE_FILE "./app_image"
 #define ARGS "[--extended] [--vm] <bootblock> <executable-file> ..."
-#define SECTOR_NUM 15
 
 #define SECTOR_SIZE 512
 #define BOOT_LOADER_SIG_OFFSET 0x1fe
@@ -18,6 +18,7 @@
 #define APP_INFO_LOC (APP_NUM_LOC-4)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
+#define APP_BASE_LOC (APP_INFO_LOC-4)
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
@@ -93,14 +94,19 @@ static void create_image(int nfiles, char *files[])
         error("too many applications\n");
     }
     int nbytes_kernel = 0;
-    int phyaddr = 0;
-    FILE *fp = NULL, *img = NULL;
+    int kernel_offset = 0;
+    int app_offset = 0;
+    FILE *fp = NULL;
+    FILE *kernel_img;
+    FILE *app_img;
     Elf64_Ehdr ehdr;
     Elf64_Phdr phdr;
 
     /* open the image file */
-    img = fopen(IMAGE_FILE, "w");
-    assert(img != NULL);
+    kernel_img = fopen(KERNEL_IMAGE_FILE,"wb");
+    assert(kernel_img != NULL);
+    app_img = fopen(APP_IMAGE_FILE,"wb");
+    assert(app_img != NULL);
 
     /* for each input file */
     for (int fidx = 0; fidx < nfiles; ++fidx) {
@@ -118,32 +124,43 @@ static void create_image(int nfiles, char *files[])
 
         if (taskidx>=0){
             taskinfo[taskidx].app_entry_loc=ehdr.e_entry;
-            taskinfo[taskidx].imageoffset=phyaddr;
+            taskinfo[taskidx].imageoffset=app_offset;
             if (strlen(*files) >= sizeof(taskinfo[taskidx].name)) {
                 error("application name too long: %s\n", *files);
             }
 
             strcpy(taskinfo[taskidx].name, *files);
-        }
+            /* for each program header */
+            for (int ph = 0; ph < ehdr.e_phnum; ph++) {
 
-        /* for each program header */
-        for (int ph = 0; ph < ehdr.e_phnum; ph++) {
+                /* read program header */
+                read_phdr(&phdr, fp, ph, ehdr);
 
-            /* read program header */
-            read_phdr(&phdr, fp, ph, ehdr);
+                if (phdr.p_type != PT_LOAD) continue;
 
-            if (phdr.p_type != PT_LOAD) continue;
+                /* write segment to the image */
+                write_segment(phdr, fp, app_img, &app_offset);
 
-            /* write segment to the image */
-            write_segment(phdr, fp, img, &phyaddr);
-
-            /* update nbytes_kernel */
-            if (strcmp(*files, "main") == 0) {
-                nbytes_kernel += get_filesz(phdr);
             }
+            taskinfo[taskidx].app_size=app_offset-taskinfo[taskidx].imageoffset;
         }
-        if (taskidx>=0){
-            taskinfo[taskidx].app_size=phyaddr-taskinfo[taskidx].imageoffset;
+        else {
+            /* for each program header */
+            for (int ph = 0; ph < ehdr.e_phnum; ph++) {
+
+                /* read program header */
+                read_phdr(&phdr, fp, ph, ehdr);
+
+                if (phdr.p_type != PT_LOAD) continue;
+
+                /* write segment to the image */
+                write_segment(phdr, fp, kernel_img, &kernel_offset);
+
+                /* update nbytes_kernel */
+                if (strcmp(*files, "main") == 0) {
+                    nbytes_kernel += get_filesz(phdr);
+                }
+            }
         }
         
 
@@ -155,20 +172,20 @@ static void create_image(int nfiles, char *files[])
          * 2. [p1-task4] only padding bootblock is allowed!
          */
         if (fidx == 0) {
-            if (phyaddr > APP_INFO_LOC) {
+            if (kernel_offset > APP_BASE_LOC) {
                 error("bootblock overlaps image metadata\n");
             }
 
-            write_padding(img, &phyaddr, SECTOR_SIZE);
+            write_padding(kernel_img, &kernel_offset, SECTOR_SIZE);
         }
         
 
         fclose(fp);
         files++;
     }
-    write_img_info(nbytes_kernel, taskinfo, tasknum, img);
-
-    fclose(img);
+    write_img_info(nbytes_kernel, taskinfo, tasknum, kernel_img);
+    fclose(kernel_img);
+    fclose(app_img);
 }
 
 static void read_ehdr(Elf64_Ehdr * ehdr, FILE * fp)
@@ -259,6 +276,24 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 
 
     fwrite(taskinfo,sizeof(task_info_t),tasknum,img);
+
+    long kernel_img_size = ftell(img);
+
+    if (kernel_img_size < 0){
+        error("cannot get kernel image size\n");
+    }
+
+    uint64_t app_base = NBYTES2SEC((uint64_t)kernel_img_size);
+
+    if (app_base>UINT32_MAX){
+        error("application base sector exceeds 32-bit field\n");
+    }
+    //加载app_base动态位置
+    uint32_t app_base_sector = (uint32_t)app_base;
+    fseek(img,APP_BASE_LOC,SEEK_SET);
+    for (int i=0;i<4;i++){
+        fputc((app_base_sector>>(8*i))&0xff,img);
+    }
     //加载app_info偏移
     fseek(img, APP_INFO_LOC, SEEK_SET);
 
