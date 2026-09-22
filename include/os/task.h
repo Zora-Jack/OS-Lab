@@ -21,5 +21,6 @@ typedef struct {
 
 extern task_info_t tasks[TASK_MAXNUM];
 extern unsigned int tasknum;
+extern uint32_t app_base_sector;
 
 #endif

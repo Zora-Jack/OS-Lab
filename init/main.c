@@ -14,6 +14,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 unsigned int tasknum;
+uint32_t app_base_sector;
 
 static int bss_check(void)
 {
@@ -47,6 +48,13 @@ static void init_task_info(void)
                                 ((uint32_t) meta[1]<<8)|
                                 ((uint32_t) meta[2]<<16)|
                                 ((uint32_t) meta[3]<<24);
+
+    volatile unsigned char *base_meta = (volatile unsigned char *)0x502001f2;
+
+    app_base_sector = (uint32_t) base_meta[0]|
+                                ((uint32_t) base_meta[1]<<8)|
+                                ((uint32_t) base_meta[2]<<16)|
+                                ((uint32_t) base_meta[3]<<24);
     
     tasknum = (unsigned int) meta[4]|((unsigned int)meta[5]<<8);
     uint32_t info_size=tasknum*sizeof(task_info_t);

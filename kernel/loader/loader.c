@@ -26,7 +26,7 @@ uint64_t load_task_img(const char *taskname)
         bios_putstr("Application image is too large.\n\r");
         return 0;
     }
-    uint32_t start_sector = (tasks[taskid].imageoffset)/SECTOR_SIZE;
+    uint32_t start_sector = app_base_sector+(tasks[taskid].imageoffset)/SECTOR_SIZE;
     uint32_t offset_in_sector = (tasks[taskid].imageoffset)%SECTOR_SIZE;
     uint32_t sector_count = NBYTES2SEC(offset_in_sector+tasks[taskid].app_size);
     uint64_t dest_memory = tasks[taskid].app_entry_loc;
