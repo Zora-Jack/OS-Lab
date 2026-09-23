@@ -10,6 +10,8 @@ PROJECT_IDX	= 1
 
 SHELL       = /bin/sh
 DISK        = /dev/sdb
+MODE        ?= qemu
+OS_PARTITION ?= $(DISK)3
 TTYUSB1     = /dev/ttyUSB1
 DIR_OSLAB   = $(HOME)/OSLab-RISC-V
 DIR_QEMU    = $(DIR_OSLAB)/qemu
@@ -82,6 +84,9 @@ SRC_MAIN    = $(SRC_ARCH) $(SRC_INIT) $(SRC_BIOS) $(SRC_KERNEL) $(SRC_LIBS)
 ELF_BOOT    = $(DIR_BUILD)/bootblock
 ELF_MAIN    = $(DIR_BUILD)/main
 ELF_IMAGE   = $(DIR_BUILD)/image
+KERNEL_IMAGE = $(DIR_BUILD)/kernel_image
+APP_IMAGE    = $(DIR_BUILD)/app_image
+PACKIMAGE    = ./tools/packimage.py
 
 # -----------------------------------------------------------------------
 # UCAS-OS User Source Files
@@ -104,7 +109,7 @@ ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
 # Top-level Rules
 # -----------------------------------------------------------------------
 
-all: dirs elf image asm # floppy
+all: elf image asm
 
 dirs:
 	@mkdir -p $(DIR_BUILD)
@@ -112,9 +117,15 @@ dirs:
 clean:
 	rm -rf $(DIR_BUILD)
 
-floppy:
-	sudo fdisk -l $(DISK)
-	sudo dd if=$(DIR_BUILD)/image of=$(DISK)3 conv=notrunc
+# Write the two images separately into the same OS partition.
+floppy: board-image
+	sudo fdisk -l "$(DISK)"
+	@set -eu; \
+	app_base=$$(python3 -c 'import sys; from pathlib import Path; b = Path(sys.argv[1]).read_bytes(); n = int.from_bytes(b[0x1f2:0x1f6], "little"); sys.exit("invalid app base") if len(b) < 512 or n != (len(b) + 511) // 512 else print(n)' "$(KERNEL_IMAGE)"); \
+	echo "Writing kernel_image to $(OS_PARTITION), sector 0"; \
+	sudo dd if="$(KERNEL_IMAGE)" of="$(OS_PARTITION)" bs=512 conv=sync,notrunc,fsync; \
+	echo "Writing app_image to $(OS_PARTITION), sector $$app_base"; \
+	sudo dd if="$(APP_IMAGE)" of="$(OS_PARTITION)" bs=512 seek=$$app_base conv=sync,notrunc,fsync
 
 asm: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	for elffile in $^; do $(OBJDUMP) -d $$elffile > $(notdir $$elffile).txt; done
@@ -122,10 +133,10 @@ asm: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 gdb:
 	$(GDB) $(ELF_MAIN) -ex "target remote:1234"
 
-run:
+run: qemu-image
 	$(QEMU) $(QEMU_OPTS)
 
-debug:
+debug: qemu-image
 	$(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT)
 
 minicom:
@@ -137,6 +148,8 @@ minicom:
 # UCAS-OS Rules
 # -----------------------------------------------------------------------
 
+$(ELF_BOOT) $(ELF_MAIN) $(OBJ_CRT0) $(ELF_CREATEIMAGE): | dirs
+
 $(ELF_BOOT): $(SRC_BOOT) riscv.lds
 	$(CC) $(BOOT_CFLAGS) -o $@ $(SRC_BOOT) -e main
 
@@ -146,7 +159,7 @@ $(ELF_MAIN): $(SRC_MAIN) riscv.lds
 $(OBJ_CRT0): $(SRC_CRT0)
 	$(CC) $(USER_CFLAGS) -I$(DIR_ARCH)/include -c $< -o $@
 
-$(DIR_BUILD)/%: $(DIR_TEST_PROJ)/%.c $(OBJ_CRT0) riscv.lds
+$(DIR_BUILD)/%: $(DIR_TEST_PROJ)/%.c $(OBJ_CRT0) riscv.lds | dirs
 	$(CC) $(USER_CFLAGS) -o $@ $(OBJ_CRT0) $< -Wl,--defsym=TEXT_START=$(USER_ENTRYPOINT) -T riscv.lds
 	$(eval USER_ENTRYPOINT := $(shell python3 -c "print(hex(int('$(USER_ENTRYPOINT)', 16) + int('0x10000', 16)))"))
 
@@ -161,8 +174,24 @@ elf: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 $(ELF_CREATEIMAGE): $(SRC_CREATEIMAGE)
 	$(HOST_CC) $(SRC_CREATEIMAGE) -o $@ -ggdb -Wall
 
-image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
+# Both deployment modes share the same pair of independent images.
+split-image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
-	python3 tools/packimage.py $(DIR_BUILD)
 
-.PHONY: image
+board-image: split-image
+	@echo "Board images ready: $(KERNEL_IMAGE) $(APP_IMAGE)"
+
+# Only QEMU needs a combined disk image.
+qemu-image: split-image $(PACKIMAGE)
+	python3 "$(PACKIMAGE)" "$(DIR_BUILD)"
+	@echo "QEMU image ready: $(ELF_IMAGE)"
+
+ifeq ($(MODE),qemu)
+image: qemu-image
+else ifeq ($(MODE),board)
+image: board-image
+else
+$(error Unsupported MODE "$(MODE)"; use MODE=qemu or MODE=board)
+endif
+
+.PHONY: image split-image board-image qemu-image
