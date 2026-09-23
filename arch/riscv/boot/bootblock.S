@@ -9,6 +9,9 @@
 // BIOS function entry (jump here to use BIOS APIs)
 .equ bios_func_entry, 0x50150000
 
+// app info 暂存区
+.equ app_info_buffer,0x50400000
+
 .text
 .global main
 
@@ -31,6 +34,67 @@ main:
 	jal bios_func_entry
 	//--------------------------------------------------------------------
 	// TODO: [p1-task4] load task-related arguments and pass them to kernel
+	// 首扇区元数据：
+    // +0：应用镜像起始扇区，4 字节
+    // +4：App Info 字节偏移，4 字节
+    // +8：应用数量，2 字节
+    li t0, 0x502001f2
+
+    // s1 保存应用数量；在计算长度和读盘之前检查上限
+    lhu s1, 8(t0)
+    li t1, 16
+    bgtu s1, t1, stop
+
+    // s0 保存 App Info 在磁盘镜像中的字节偏移
+    // 字段只保证 2 字节对齐，因此用两个 lhu 拼成 32 位
+    lhu s0, 4(t0)
+    lhu t1, 6(t0)
+    slli t1, t1, 16
+    or s0, s0, t1
+
+    // s2 保存应用镜像起始扇区
+    lhu s2, 0(t0)
+    lhu t1, 2(t0)
+    slli t1, t1, 16
+    or s2, s2, t1
+
+    // BIOS 参数 a2：App Info 的起始扇区
+    srli a2, s0, 9
+
+    // s0 改为保存扇区内偏移，BIOS 返回后还需要使用
+    andi s0, s0, 511
+
+    // info_size = tasknum * sizeof(task_info_t)
+    // 当前每条 task_info_t 为 48 字节
+    li t1, 48
+    mul t1, s1, t1
+
+    // a1 = ceil((扇区内偏移 + info_size) / 512)
+    add a1, s0, t1
+    addi a1, a1, 511
+    srli a1, a1, 9
+
+    // 暂存区只能容纳 3 个扇区
+    li t1, 3
+    bgtu a1, t1, stop
+
+    // 没有应用时不需要读表
+    beqz s1, pass_task_args
+
+    // 将覆盖 App Info 的完整扇区读入暂存区
+    li a0, app_info_buffer
+    li a7, BIOS_SDREAD
+    jal bios_func_entry
+
+    // 当前课程 QEMU 固件：返回 0 表示成功
+    bnez a0, stop
+
+pass_task_args:
+    // 设置传给内核的参数，必须在最后一次 BIOS 调用之后设置
+    li a0, app_info_buffer
+    add a0, a0, s0       // a0：有效任务表地址
+    mv a1, s1           // a1：应用数量
+    mv a2, s2           // a2：应用镜像起始扇区
 
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS

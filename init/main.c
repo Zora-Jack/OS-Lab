@@ -38,42 +38,53 @@ static void init_jmptab(void)
     jmptab[SD_READ]         = (long (*)())sd_read;
 }
 
-static void init_task_info(void)
+static int init_task_info(const task_info_t *boot_tasks,
+                          unsigned long boot_tasknum,
+                          unsigned long boot_app_base)
 {
-    // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
-    // NOTE: You need to get some related arguments from bootblock first
-    volatile unsigned char *meta = (volatile unsigned char *)0x502001f6;
+    const uintptr_t buffer_start = 0x50400000;
+    const uintptr_t buffer_end = buffer_start + 3 * SECTOR_SIZE;
+    uintptr_t table_addr = (uintptr_t)boot_tasks;
 
-    uint32_t app_info_offset = (uint32_t) meta[0]|
-                                ((uint32_t) meta[1]<<8)|
-                                ((uint32_t) meta[2]<<16)|
-                                ((uint32_t) meta[3]<<24);
+    // 必须先检查数量，之后才能计算复制长度
+    if (boot_tasknum > TASK_MAXNUM) {
+        bios_putstr("Invalid task count.\n\r");
+        return 0;
+    }
 
-    volatile unsigned char *base_meta = (volatile unsigned char *)0x502001f2;
+    // 有效表地址应落在暂存区的第一个扇区内
+    if (table_addr < buffer_start ||
+        table_addr >= buffer_start + SECTOR_SIZE) {
+        bios_putstr("Invalid App Info address.\n\r");
+        return 0;
+    }
 
-    app_base_sector = (uint32_t) base_meta[0]|
-                                ((uint32_t) base_meta[1]<<8)|
-                                ((uint32_t) base_meta[2]<<16)|
-                                ((uint32_t) base_meta[3]<<24);
-    
-    tasknum = (unsigned int) meta[4]|((unsigned int)meta[5]<<8);
-    uint32_t info_size=tasknum*sizeof(task_info_t);
-    uint32_t start_sector=app_info_offset/SECTOR_SIZE;
-    uint32_t offset_in_sector=app_info_offset%SECTOR_SIZE;
-    uint32_t sector_count=NBYTES2SEC(offset_in_sector+info_size);
+    uint32_t info_size =
+        (uint32_t)boot_tasknum * sizeof(task_info_t);
 
-    static uint8_t info_buffer[NBYTES2SEC(TASK_MAXNUM*sizeof(task_info_t)+SECTOR_SIZE-1)*SECTOR_SIZE]__attribute__((aligned(512)));
+    // 地址范围检查通过后，再做减法检查容量
+    if (info_size > buffer_end - table_addr) {
+        bios_putstr("App Info is too large.\n\r");
+        return 0;
+    }
 
-    bios_sd_read((unsigned)(uintptr_t)info_buffer,sector_count,start_sector);
-    memcpy((uint8_t*)tasks,info_buffer+offset_in_sector,info_size);
+    // head.S 已完成 BSS 清零，现在可以写入 tasks[]
+    // 使用字节复制，不要求 boot_tasks 自然对齐
+    memcpy((uint8_t *)tasks,
+           (const uint8_t *)boot_tasks,
+           info_size);
 
+    tasknum = (unsigned int)boot_tasknum;
+    app_base_sector = (uint32_t)boot_app_base;
+
+    return 1;
 }
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */
 /************************************************************/
 
-int main(void)
+int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,unsigned long boot_app_base)
 {
     // Check whether .bss section is set to zero
     int check = bss_check();
@@ -82,7 +93,7 @@ int main(void)
     init_jmptab();
 
     // Init task information (〃'▽'〃)
-    init_task_info();
+    init_task_info(boot_tasks,boot_tasknum,boot_app_base);
 
     // Output 'Hello OS!', bss check result and OS version
     char output_str[] = "bss check: _ version: _\n\r";

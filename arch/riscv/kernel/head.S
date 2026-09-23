@@ -30,7 +30,7 @@ ENTRY(_start)
 
 
   /* TODO: [p1-task2] setup C environment */
-  jal main
+  call main
 
 loop:
   wfi
