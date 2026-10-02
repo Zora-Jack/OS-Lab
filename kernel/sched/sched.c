@@ -35,20 +35,16 @@ void do_scheduler(void)
     if(prev!=&pid0_pcb && prev->status==TASK_RUNNING){
         //加入队列
         prev->status=TASK_READY;
-        prev->list.next=&ready_queue;
-        prev->list.prev=ready_queue.prev;
-        ready_queue.prev->next=&prev->list;
-        ready_queue.prev = &prev->list;
+        list_add_tail(&prev->list, &ready_queue);
     }
     //选择后续进程，如果不是空队列就要退出
-    if (ready_queue.next==&ready_queue){
+    if (list_empty(&ready_queue)){
         next=&pid0_pcb;
     }
     else{
         list_node_t *node = ready_queue.next;
         next = (pcb_t *)((char *)node - 16);
-        node->prev->next = node->next;
-        node->next->prev = node->prev;
+        list_del(node);
     }
     next->status=TASK_RUNNING;
     

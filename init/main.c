@@ -140,11 +140,7 @@ static void init_pcb(void)
         pcb[i].cursor_x = 0;
         pcb[i].cursor_y = 0;
         pcb[i].wakeup_time = 0;
-        list_node_t *node = &pcb[i].list;
-        node->prev = ready_queue.prev;
-        node->next = &ready_queue;
-        ready_queue.prev->next=node;
-        ready_queue.prev=node;
+        list_add_tail(&pcb[i].list, &ready_queue);
         init_pcb_stack(kernel_sp,user_sp,entry_point,&pcb[i]);
     }
     

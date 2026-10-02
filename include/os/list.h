@@ -50,6 +50,33 @@ typedef list_node_t list_head;
 // LIST_HEAD is used to define the head of a list.
 #define LIST_HEAD(name) struct list_node name = {&(name), &(name)}
 
-/* TODO: [p2-task1] implement your own list API */
+/* Initialize an empty circular list or a detached node. */
+static inline void list_init(list_head *head)
+{
+    head->next = head;
+    head->prev = head;
+}
+
+static inline bool list_empty(const list_head *head)
+{
+    return head->next == head;
+}
+
+/* The node must not already belong to another list. */
+static inline void list_add_tail(list_node_t *node, list_head *head)
+{
+    node->next = head;
+    node->prev = head->prev;
+    head->prev->next = node;
+    head->prev = node;
+}
+
+/* Remove a linked node and leave it detached for reuse. */
+static inline void list_del(list_node_t *node)
+{
+    node->prev->next = node->next;
+    node->next->prev = node->prev;
+    list_init(node);
+}
 
 #endif
