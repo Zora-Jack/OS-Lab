@@ -30,10 +30,34 @@ void do_scheduler(void)
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
-
-
+    pcb_t *prev=current_running;
+    pcb_t *next;
+    if(prev!=&pid0_pcb && prev->status==TASK_RUNNING){
+        //加入队列
+        prev->status=TASK_READY;
+        prev->list.next=&ready_queue;
+        prev->list.prev=ready_queue.prev;
+        ready_queue.prev->next=&prev->list;
+        ready_queue.prev = &prev->list;
+    }
+    //选择后续进程，如果不是空队列就要退出
+    if (ready_queue.next==&ready_queue){
+        next=&pid0_pcb;
+    }
+    else{
+        list_node_t *node = ready_queue.next;
+        next = (pcb_t *)((char *)node - 16);
+        node->prev->next = node->next;
+        node->next->prev = node->prev;
+    }
+    next->status=TASK_RUNNING;
+    
+    
     // TODO: [p2-task1] switch_to current_running
-
+    if (prev!=next){
+        switch_to(prev,next);
+    }
+    
 }
 
 void do_sleep(uint32_t sleep_time)

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="575" viewBox="0 0 1120 575" role="img" aria-labelledby="title desc">
+<title id="title">锁竞争的阻塞与唤醒</title><desc id="desc">B 获取 A 持有的锁失败后进入等待队列。A 释放锁唤醒 B，但 B 只有被调度选中才恢复执行。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#172b4d} .heading{font-weight:700}</style>
+<rect width="1120" height="575" fill="#ffffff" rx="12"/>
+<text x="30" y="42" font-size="25" class="heading">图 5 · 阻塞、唤醒、重新运行是三个不同的动作</text>
+<text x="35" y="93" font-size="20" class="heading">事件</text>
+<text x="470" y="93" font-size="20" class="heading">CPU 正在运行</text>
+<text x="685" y="93" font-size="20" class="heading">就绪队列</text>
+<text x="910" y="93" font-size="20" class="heading">锁等待队列</text>
+<rect x="25" y="115" width="1070" height="58" rx="8" fill="#f1f5f9"/>
+<text x="38" y="151" font-size="19">1. A 持锁后让出，B 尝试获取</text>
+<text x="490" y="151" font-size="19">B</text>
+<text x="695" y="151" font-size="19">[A, C]</text>
+<text x="955" y="151" font-size="19">空</text>
+<rect x="25" y="184" width="1070" height="58" rx="8" fill="#fff1dc"/>
+<text x="38" y="220" font-size="19">2. B 获取失败，阻塞并调度</text>
+<text x="490" y="220" font-size="19">A</text>
+<text x="695" y="220" font-size="19">[C]</text>
+<text x="955" y="220" font-size="19">[B]</text>
+<rect x="25" y="253" width="1070" height="58" rx="8" fill="#e8f1ff"/>
+<text x="38" y="289" font-size="19">3. A 释放锁，唤醒 B</text>
+<text x="490" y="289" font-size="19">A</text>
+<text x="695" y="289" font-size="19">[C, B]</text>
+<text x="955" y="289" font-size="19">空</text>
+<rect x="25" y="322" width="1070" height="58" rx="8" fill="#e8f1ff"/>
+<text x="38" y="358" font-size="19">4. A 再 yield，轮到 C</text>
+<text x="490" y="358" font-size="19">C</text>
+<text x="695" y="358" font-size="19">[B, A]</text>
+<text x="955" y="358" font-size="19">空</text>
+<rect x="25" y="391" width="1070" height="58" rx="8" fill="#e5f5ec"/>
+<text x="38" y="427" font-size="19">5. C 再 yield，轮到 B</text>
+<text x="490" y="427" font-size="19">B</text>
+<text x="695" y="427" font-size="19">[A, C]</text>
+<text x="955" y="427" font-size="19">空</text>
+<text x="30" y="503" font-size="20">第 3 步：只修改 B 的状态和队列，不恢复 B 的现场，也不要求 A 立即让出 CPU。</text>
+<text x="30" y="539" font-size="20">第 5 步：恢复 B 原来的调用链；若锁采用唤醒后重新竞争，B 还须重新检查锁。</text>
+</svg>

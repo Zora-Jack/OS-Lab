@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="591" viewBox="0 0 1120 591" role="img" aria-labelledby="title desc">
+<title id="title">图 9 · 首次启动用户进程：人为构造两层可恢复的现场</title>
+<desc id="desc">PCB.kernel_sp → 初始 switchto_context_t：切换现场中的 ra = ret_from_exception；sp 安排与 switch_to 的恢复、回收约定一致。；switch_to → ret_from_exception：根据初始布局找到 regs_context_t；两种结构都在新进程的内核栈中。；恢复异常现场：sepc = 应用 _start；用户 sp = 对齐的用户栈顶：sstatus.SPP = 0，SPIE = 1；其他寄存器按启动约定设置，包括正确处理 tp。；sret → U 模式，从应用入口执行：新进程恢复人为构造的现场；旧进程恢复真实保存的现场，共用异常返回路径。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#475569"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#172b4d}</style>
+<rect width="1120" height="591" rx="12" fill="white"/>
+<text x="30" y="43" font-size="25" font-weight="700">图 9 · 首次启动用户进程：人为构造两层可恢复的现场</text>
+<rect x="30" y="75" width="1060" height="78" rx="9" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="50" y="104" font-size="21" font-weight="700">PCB.kernel_sp → 初始 switchto_context_t</text>
+<text x="50" y="134" font-size="19" font-weight="400">切换现场中的 ra = ret_from_exception；sp 安排与 switch_to 的恢复、回收约定一致。</text>
+<path d="M560 153 L560 171" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="175" width="1060" height="78" rx="9" fill="#e5f5ec" stroke="#94a3b8"/>
+<text x="50" y="204" font-size="21" font-weight="700">switch_to → ret_from_exception</text>
+<text x="50" y="234" font-size="19" font-weight="400">根据初始布局找到 regs_context_t；两种结构都在新进程的内核栈中。</text>
+<path d="M560 253 L560 271" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="275" width="1060" height="78" rx="9" fill="#fff1dc" stroke="#94a3b8"/>
+<text x="50" y="304" font-size="21" font-weight="700">恢复异常现场：sepc = 应用 _start；用户 sp = 对齐的用户栈顶</text>
+<text x="50" y="334" font-size="19" font-weight="400">sstatus.SPP = 0，SPIE = 1；其他寄存器按启动约定设置，包括正确处理 tp。</text>
+<path d="M560 353 L560 371" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="375" width="1060" height="78" rx="9" fill="#f1f5f9" stroke="#94a3b8"/>
+<text x="50" y="404" font-size="21" font-weight="700">sret → U 模式，从应用入口执行</text>
+<text x="50" y="434" font-size="19" font-weight="400">新进程恢复人为构造的现场；旧进程恢复真实保存的现场，共用异常返回路径。</text>
+<text x="30" y="485" font-size="19" font-weight="400">切换现场的 ra 是恢复代码地址；异常现场的 sepc 才是应用入口。</text>
+<text x="30" y="518" font-size="19" font-weight="400">普通 ret 不改变特权级；设置 SPP、SPIE 不会自动配置定时器和 STIE。</text>
+</svg>

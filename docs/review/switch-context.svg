@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="470" viewBox="0 0 1120 470" role="img" aria-labelledby="title desc">
+<title id="title">切换 A 到 B</title><desc id="desc">调度器选人后，保存 A 并记录其现场地址，再从 B 的 PCB 找到并恢复 B。各自的栈保持在原处。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#172b4d} .heading{font-weight:700}</style>
+<rect width="1120" height="470" fill="#ffffff" rx="12"/>
+<text x="30" y="42" font-size="25" class="heading">图 1 · switch_to：更换 CPU 使用的现场，不搬动整份栈</text>
+<rect x="30" y="85" width="230" height="115" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="48" y="116" font-size="19" class="heading">A 调用 switch_to</text>
+<text x="48" y="145" font-size="19">a0 = A 的 PCB</text>
+<text x="48" y="174" font-size="19">a1 = B 的 PCB</text>
+<rect x="300" y="85" width="230" height="115" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="318" y="116" font-size="19" class="heading">保存 A</text>
+<text x="318" y="145" font-size="19">寄存器 → A 的栈</text>
+<text x="318" y="174" font-size="19">记录 A.kernel_sp</text>
+<rect x="570" y="85" width="230" height="115" rx="10" fill="#e5f5ec" stroke="#94a3b8"/>
+<text x="588" y="116" font-size="19" class="heading">恢复 B</text>
+<text x="588" y="145" font-size="19">sp ← B.kernel_sp</text>
+<text x="588" y="174" font-size="19">B 的栈 → 寄存器</text>
+<rect x="840" y="85" width="250" height="115" rx="10" fill="#e5f5ec" stroke="#94a3b8"/>
+<text x="858" y="116" font-size="19" class="heading">进入 B 的执行流</text>
+<text x="858" y="145" font-size="19">使用 B 的 ra 返回</text>
+<text x="858" y="174" font-size="19">使用 B 的栈继续</text>
+<path d="M260,143 L295,143" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M530,143 L565,143" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M800,143 L835,143" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="70" y="260" width="220" height="90" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="88" y="291" font-size="19" class="heading">A 的 PCB</text>
+<text x="88" y="320" font-size="19">kernel_sp</text>
+<rect x="390" y="260" width="250" height="90" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="408" y="291" font-size="19" class="heading">A 的栈</text>
+<text x="408" y="320" font-size="19">保存的切换现场</text>
+<path d="M290,305 L385,305" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="690" y="288" font-size="20">A 的调用暂停，栈内容仍在内存。</text>
+<text x="690" y="321" font-size="20">以后切回 A，继续它原来的调用。</text>
+<text x="30" y="411" font-size="20">已经运行过的 B：通常先返回 B 的 do_scheduler，再沿调用链返回应用。</text>
+<text x="30" y="442" font-size="20">首次运行的 B：恢复初始化时构造的现场；task 1 可通过预设 ra 进入应用入口。</text>
+</svg>

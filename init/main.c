@@ -45,6 +45,8 @@ static void init_jmptab(void)
     jmptab[MUTEX_RELEASE]   = (long (*)())do_mutex_lock_release;
 
     // TODO: [p2-task1] (S-core) initialize system call table.
+    jmptab[WRITE]           = (long (*)())screen_write;
+    jmptab[REFLUSH]         = (long (*)())screen_reflush;
 
 }
 
@@ -110,15 +112,45 @@ static void init_pcb_stack(
      */
     switchto_context_t *pt_switchto =
         (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
+    memset(pt_switchto,0,sizeof(*pt_switchto));
+    pt_switchto -> regs[0] = entry_point;
+    pt_switchto->regs[1] = (ptr_t)pt_switchto;
+    pcb->kernel_sp = (ptr_t)pt_switchto;
+    pcb->user_sp = user_stack;
 
 }
 
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-
+    pid0_pcb.pid = 0;
+    pid0_pcb.kernel_sp = INIT_KERNEL_STACK;
+    pid0_pcb.user_sp = INIT_USER_STACK;
+    pid0_pcb.status=TASK_RUNNING;
+    for (int i=0;i<tasknum;i++){
+        ptr_t entry_point=load_task_img(tasks[i].name);
+        if (entry_point == 0) {
+            bios_putstr("Failed to load application.\n\r");
+            continue;
+        }
+        pcb[i].pid = i+1;
+        ptr_t kernel_sp = allocKernelPage(1)+PAGE_SIZE;
+        ptr_t user_sp = allocUserPage(1)+PAGE_SIZE;
+        pcb[i].status = TASK_READY;
+        pcb[i].cursor_x = 0;
+        pcb[i].cursor_y = 0;
+        pcb[i].wakeup_time = 0;
+        list_node_t *node = &pcb[i].list;
+        node->prev = ready_queue.prev;
+        node->next = &ready_queue;
+        ready_queue.prev->next=node;
+        ready_queue.prev=node;
+        init_pcb_stack(kernel_sp,user_sp,entry_point,&pcb[i]);
+    }
+    
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
+    current_running = &pid0_pcb;
 
 }
 

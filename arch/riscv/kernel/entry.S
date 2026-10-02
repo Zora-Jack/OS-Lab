@@ -50,15 +50,48 @@ ENDPROC(disable_interrupt)
 // NOTE: the address of previous pcb in a0
 // NOTE: the address of next pcb in a1
 ENTRY(switch_to)
-  addi sp, sp, -(SWITCH_TO_SIZE)
+  addi sp, sp, -112
 
   /* TODO: [p2-task1] save all callee save registers on kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
+  sd ra, 0(sp)
+  sd sp, 8(sp)
+  sd s0, 16(sp)
+  sd s1, 24(sp)
+  sd s2, 32(sp)
+  sd s3, 40(sp)
+  sd s4, 48(sp)
+  sd s5, 56(sp)
+  sd s6, 64(sp)
+  sd s7, 72(sp)
+  sd s8, 80(sp)
+  sd s9, 88(sp)
+  sd s10, 96(sp)
+  sd s11, 104(sp)
+
+  // Record the previous process's saved context address in its PCB.
+  sd sp, 0(a0)
 
   /* TODO: [p2-task1] restore all callee save registers from kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
+  ld sp, 0(a1)
+  ld ra, 0(sp)
+  ld s0, 16(sp)
+  ld s1, 24(sp)
+  ld s2, 32(sp)
+  ld s3, 40(sp)
+  ld s4, 48(sp)
+  ld s5, 56(sp)
+  ld s6, 64(sp)
+  ld s7, 72(sp)
+  ld s8, 80(sp)
+  ld s9, 88(sp)
+  ld s10, 96(sp)
+  ld s11, 104(sp)
+  ld sp, 8(sp)
 
-  addi sp, sp, SWITCH_TO_SIZE
+  mv tp, a1
+  addi sp, sp, 112
   jr ra
 ENDPROC(switch_to)
 

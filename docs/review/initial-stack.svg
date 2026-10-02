@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="655" viewBox="0 0 1120 655" role="img" aria-labelledby="title desc">
+<title id="title">初始现场、PCB 与用户栈</title><desc id="desc">两种上下文结构都预留在内核栈，PCB 记录位置。任务三异常现场中的用户 sp 指向另行分配的用户栈。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#172b4d} .heading{font-weight:700}</style>
+<rect width="1120" height="655" fill="#ffffff" rx="12"/>
+<text x="30" y="42" font-size="25" class="heading">图 2 · 初始栈布局：现场在内核栈，PCB 记录现场位置</text>
+<rect x="30" y="100" width="250" height="175" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+<text x="48" y="131" font-size="19" class="heading">内核全局区：pcb[A]</text>
+<text x="48" y="160" font-size="19">pid / status / list</text>
+<text x="48" y="189" font-size="19">kernel_sp</text>
+<text x="48" y="218" font-size="19">user_sp / wakeup_time</text>
+<text x="360" y="96" font-size="21" class="heading">A 的内核栈：高地址在上</text>
+<text x="315" y="129" font-size="18">K</text>
+<rect x="360" y="115" width="370" height="170" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="378" y="146" font-size="19" class="heading">regs_context_t · 288 字节</text>
+<text x="378" y="175" font-size="19">regs[32]</text>
+<text x="378" y="204" font-size="19">sstatus / sepc</text>
+<text x="378" y="233" font-size="19">sbadaddr / scause</text>
+<text x="295" y="302" font-size="17">K−288</text>
+<rect x="360" y="295" width="370" height="110" rx="10" fill="#e5f5ec" stroke="#94a3b8"/>
+<text x="378" y="326" font-size="19" class="heading">switchto_context_t · 112 字节</text>
+<text x="378" y="355" font-size="19">regs[14]：ra / sp / s0～s11</text>
+<text x="378" y="384" font-size="19">初始化、保存、恢复布局须一致</text>
+<text x="295" y="426" font-size="17">K−400</text>
+<rect x="360" y="415" width="370" height="70" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+<text x="378" y="446" font-size="19" class="heading">剩余栈空间：向低地址增长</text>
+<path d="M280,188 L315,188 L315,350 L355,350" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="810" y="180" width="280" height="160" rx="10" fill="#fff1dc" stroke="#94a3b8"/>
+<text x="828" y="211" font-size="19" class="heading">A 的用户栈</text>
+<text x="828" y="240" font-size="19">用户函数的调用记录</text>
+<text x="828" y="269" font-size="19">局部变量等</text>
+<text x="828" y="298" font-size="19">另行分配，不是异常现场</text>
+<path d="M730,205 L805,205" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="786" y="146" font-size="18">任务 3：保存的用户 sp</text>
+<text x="30" y="545" font-size="20">pt_regs 与 pt_switchto 只是指向栈内存的指针，计算地址不会自动填写或恢复寄存器。</text>
+<text x="30" y="579" font-size="20">task 1 重点使用切换现场；task 3 再填好异常现场，以便通过 sret 进入用户态。</text>
+<text x="30" y="613" font-size="20">此图是初始化布局。运行中阻塞时，两层现场之间还可能有内核 C 函数的调用栈帧。</text>
+</svg>

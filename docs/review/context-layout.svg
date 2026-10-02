@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="450" viewBox="0 0 1120 450" role="img" aria-labelledby="title desc">
+<title id="title">两种现场的布局与用途</title><desc id="desc">switchto_context_t 保存 ra、sp、s0到s11，共112字节。regs_context_t按通用寄存器编号加四个CSR记录，共288字节。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#172b4d} .heading{font-weight:700}</style>
+<rect width="1120" height="450" fill="#ffffff" rx="12"/>
+<text x="30" y="42" font-size="25" class="heading">图 3 · 同叫 regs 数组，但两种现场的下标含义不同</text>
+<rect x="30" y="80" width="510" height="235" rx="10" fill="#e5f5ec" stroke="#94a3b8"/>
+<text x="48" y="111" font-size="19" class="heading">switchto_context_t · 112 字节</text>
+<text x="48" y="140" font-size="19">regs[0] = ra              偏移 0</text>
+<text x="48" y="169" font-size="19">regs[1] = sp              偏移 8</text>
+<text x="48" y="198" font-size="19">regs[2～13] = s0～s11   偏移 16～104</text>
+<text x="48" y="227" font-size="19">用于正常函数调用路径中的切换</text>
+<text x="48" y="256" font-size="19">a、t 的跨调用存活值由调用者保留</text>
+<rect x="575" y="80" width="515" height="235" rx="10" fill="#e8f1ff" stroke="#94a3b8"/>
+<text x="593" y="111" font-size="19" class="heading">regs_context_t · 288 字节</text>
+<text x="593" y="140" font-size="19">regs[i] 对应 xi，共 32 个槽位</text>
+<text x="593" y="169" font-size="19">ra = regs[1]，sp = regs[2]</text>
+<text x="593" y="198" font-size="19">a0 = regs[10]，a7 = regs[17]</text>
+<text x="593" y="227" font-size="19">另存 sstatus / sepc / sbadaddr / scause</text>
+<text x="593" y="256" font-size="19">用于保护异常或中断打断的现场</text>
+<text x="30" y="363" font-size="20">两者均放在内核栈中；结构体描述内存布局，不会自动保存或恢复 CPU 寄存器。</text>
+<text x="30" y="402" font-size="20">切换现场中的 ra 与异常现场中的 sepc 职责不同；tp/current_running 另需正确维护。</text>
+</svg>
