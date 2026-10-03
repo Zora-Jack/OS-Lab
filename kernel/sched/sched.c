@@ -21,6 +21,12 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
+/* 从 PCB 的链表节点获取所属 PCB。 */
+static inline pcb_t *pcb_from_node(list_node_t *node)
+{
+    return (pcb_t *)((char *)node - __builtin_offsetof(pcb_t, list));
+}
+
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
@@ -43,7 +49,7 @@ void do_scheduler(void)
     }
     else{
         list_node_t *node = ready_queue.next;
-        next = (pcb_t *)((char *)node - 16);
+        next = pcb_from_node(node);
         list_del(node);
     }
     next->status=TASK_RUNNING;
@@ -68,9 +74,17 @@ void do_sleep(uint32_t sleep_time)
 void do_block(list_node_t *pcb_node, list_head *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
+    list_add_tail(pcb_node,queue);
+    pcb_t * pcb=pcb_from_node(pcb_node);
+    pcb->status=TASK_BLOCKED;
+    do_scheduler();
 }
 
 void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
+    pcb_t * pcb=pcb_from_node(pcb_node);
+    pcb->status=TASK_READY;
+    list_del(pcb_node);
+    list_add_tail(pcb_node,&ready_queue);
 }
