@@ -34,4 +34,15 @@ void latency(uint64_t time)
 void check_sleeping(void)
 {
     // TODO: [p2-task3] Pick out tasks that should wake up from the sleep queue
+    uint64_t now=get_timer();
+    list_node_t *node = sleep_queue.next;
+
+    while (node !=&sleep_queue){
+        list_node_t *next = node->next;
+        pcb_t *task=pcb_from_node(node);
+        if (task->wakeup_time<=now){
+            do_unblock(node);
+        }
+        node=next;
+    }
 }

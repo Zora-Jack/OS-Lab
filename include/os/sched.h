@@ -107,6 +107,11 @@ void do_sleep(uint32_t);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);
+/* 从 PCB 的链表节点获取所属 PCB。 */
+static inline pcb_t *pcb_from_node(list_node_t *node)
+{
+    return (pcb_t *)((char *)node - __builtin_offsetof(pcb_t, list));
+}
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */

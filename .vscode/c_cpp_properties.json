@@ -1,0 +1,21 @@
+{
+  "configurations": [
+    {
+      "name": "OSLab RISC-V",
+      "compilerPath": "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "compilerArgs": [
+        "-nostdinc",
+        "-fno-builtin",
+        "-mcmodel=medany"
+      ],
+      "cStandard": "gnu11",
+      "compileCommands": "${workspaceFolder}/.vscode/compile_commands.json",
+      "includePath": [
+        "${workspaceFolder}/arch/riscv/include",
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/drivers"
+      ]
+    }
+  ],
+  "version": 4
+}

@@ -6,6 +6,60 @@
   /* TODO: [p2-task3] save all general purpose registers here! */
   /* HINT: Pay attention to the function of tp and sp, and save them carefully! */
 
+  csrrw tp,CSR_SSCRATCH,tp
+  bnez tp,1f
+
+//取t0作为临时寄存器,内核态直接使用栈
+  csrr tp,CSR_SSCRATCH
+  addi sp,sp,-(OFFSET_SIZE)
+  sd t0,OFFSET_REG_T0(sp)
+  addi t0,sp,OFFSET_SIZE
+  j 2f
+
+1:
+//用户态重新找到内核态起点压栈
+  sd sp,PCB_USER_SP(tp)
+  ld sp,PCB_KERNEL_SP(tp)
+  addi sp,sp,-(OFFSET_SIZE)
+  sd t0,OFFSET_REG_T0(sp)
+  ld t0,PCB_USER_SP(tp)
+
+2:
+  sd t0,OFFSET_REG_SP(sp)
+  csrr t0,CSR_SSCRATCH
+  sd t0,OFFSET_REG_TP(sp)
+  csrw CSR_SSCRATCH,zero
+
+  sd zero, OFFSET_REG_ZERO(sp)
+  sd ra, OFFSET_REG_RA(sp)
+  sd gp, OFFSET_REG_GP(sp)
+  sd t1, OFFSET_REG_T1(sp)
+  sd t2, OFFSET_REG_T2(sp)
+  sd s0, OFFSET_REG_S0(sp)
+  sd s1, OFFSET_REG_S1(sp)
+  sd a0, OFFSET_REG_A0(sp)
+  sd a1, OFFSET_REG_A1(sp)
+  sd a2, OFFSET_REG_A2(sp)
+  sd a3, OFFSET_REG_A3(sp)
+  sd a4, OFFSET_REG_A4(sp)
+  sd a5, OFFSET_REG_A5(sp)
+  sd a6, OFFSET_REG_A6(sp)
+  sd a7, OFFSET_REG_A7(sp)
+  sd s2, OFFSET_REG_S2(sp)
+  sd s3, OFFSET_REG_S3(sp)
+  sd s4, OFFSET_REG_S4(sp)
+  sd s5, OFFSET_REG_S5(sp)
+  sd s6, OFFSET_REG_S6(sp)
+  sd s7, OFFSET_REG_S7(sp)
+  sd s8, OFFSET_REG_S8(sp)
+  sd s9, OFFSET_REG_S9(sp)
+  sd s10, OFFSET_REG_S10(sp)
+  sd s11, OFFSET_REG_S11(sp)
+  sd t3, OFFSET_REG_T3(sp)
+  sd t4, OFFSET_REG_T4(sp)
+  sd t5, OFFSET_REG_T5(sp)
+  sd t6, OFFSET_REG_T6(sp)
+
   /*
    * Disable user-mode memory access as it should only be set in the
    * actual user copy routines.
@@ -16,12 +70,75 @@
   li t0, SR_SUM | SR_FS
 
   /* TODO: [p2-task3] save sstatus, sepc, stval and scause on kernel stack */
+  csrrc t0,CSR_SSTATUS,t0
+  sd t0,OFFSET_REG_SSTATUS(sp)
+
+  csrr t0,CSR_SEPC
+  sd t0,OFFSET_REG_SEPC(sp)
+
+  csrr t0,CSR_STVAL
+  sd t0,OFFSET_REG_SBADADDR(sp)
+
+  csrr t0,CSR_SCAUSE
+  sd t0,OFFSET_REG_SCAUSE(sp)
 
 .endm
 
 .macro RESTORE_CONTEXT
   /* TODO: Restore all general purpose registers and sepc, sstatus */
   /* HINT: Pay attention to sp again! */
+  ld t0,OFFSET_REG_SEPC(sp)
+  csrw CSR_SEPC,t0
+  ld t0,OFFSET_REG_SSTATUS(sp)
+  csrw CSR_SSTATUS,t0
+
+//判断是否要进入用户态
+  andi t0,t0,SR_SPP
+  bnez t0,1f
+  
+
+  addi t0,sp,OFFSET_SIZE
+  sd t0,PCB_KERNEL_SP(tp)
+  csrw CSR_SSCRATCH,tp
+
+  j 2f
+
+1:
+  csrw CSR_SSCRATCH,zero
+
+2:
+  ld ra, OFFSET_REG_RA(sp)
+  ld gp, OFFSET_REG_GP(sp)
+  ld t1, OFFSET_REG_T1(sp)
+  ld t2, OFFSET_REG_T2(sp)
+  ld s0, OFFSET_REG_S0(sp)
+  ld s1, OFFSET_REG_S1(sp)
+  ld a0, OFFSET_REG_A0(sp)
+  ld a1, OFFSET_REG_A1(sp)
+  ld a2, OFFSET_REG_A2(sp)
+  ld a3, OFFSET_REG_A3(sp)
+  ld a4, OFFSET_REG_A4(sp)
+  ld a5, OFFSET_REG_A5(sp)
+  ld a6, OFFSET_REG_A6(sp)
+  ld a7, OFFSET_REG_A7(sp)
+  ld s2, OFFSET_REG_S2(sp)
+  ld s3, OFFSET_REG_S3(sp)
+  ld s4, OFFSET_REG_S4(sp)
+  ld s5, OFFSET_REG_S5(sp)
+  ld s6, OFFSET_REG_S6(sp)
+  ld s7, OFFSET_REG_S7(sp)
+  ld s8, OFFSET_REG_S8(sp)
+  ld s9, OFFSET_REG_S9(sp)
+  ld s10, OFFSET_REG_S10(sp)
+  ld s11, OFFSET_REG_S11(sp)
+  ld t3, OFFSET_REG_T3(sp)
+  ld t4, OFFSET_REG_T4(sp)
+  ld t5, OFFSET_REG_T5(sp)
+  ld t6, OFFSET_REG_T6(sp)
+  ld t0, OFFSET_REG_T0(sp)
+  ld tp, OFFSET_REG_TP(sp)
+  ld sp, OFFSET_REG_SP(sp)
+
 .endm
 
 ENTRY(enable_preempt)
@@ -50,69 +167,76 @@ ENDPROC(disable_interrupt)
 // NOTE: the address of previous pcb in a0
 // NOTE: the address of next pcb in a1
 ENTRY(switch_to)
-  addi sp, sp, -112
+  addi sp, sp, -SWITCH_TO_SIZE
 
   /* TODO: [p2-task1] save all callee save registers on kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
-  sd ra, 0(sp)
-  sd sp, 8(sp)
-  sd s0, 16(sp)
-  sd s1, 24(sp)
-  sd s2, 32(sp)
-  sd s3, 40(sp)
-  sd s4, 48(sp)
-  sd s5, 56(sp)
-  sd s6, 64(sp)
-  sd s7, 72(sp)
-  sd s8, 80(sp)
-  sd s9, 88(sp)
-  sd s10, 96(sp)
-  sd s11, 104(sp)
+  sd ra, SWITCH_TO_RA(sp)
+  sd sp, SWITCH_TO_SP(sp)
+  sd s0, SWITCH_TO_S0(sp)
+  sd s1, SWITCH_TO_S1(sp)
+  sd s2, SWITCH_TO_S2(sp)
+  sd s3, SWITCH_TO_S3(sp)
+  sd s4, SWITCH_TO_S4(sp)
+  sd s5, SWITCH_TO_S5(sp)
+  sd s6, SWITCH_TO_S6(sp)
+  sd s7, SWITCH_TO_S7(sp)
+  sd s8, SWITCH_TO_S8(sp)
+  sd s9, SWITCH_TO_S9(sp)
+  sd s10, SWITCH_TO_S10(sp)
+  sd s11, SWITCH_TO_S11(sp)
 
   // Record the previous process's saved context address in its PCB.
-  sd sp, 0(a0)
+  sd sp, PCB_KERNEL_SP(a0)
 
   /* TODO: [p2-task1] restore all callee save registers from kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
-  ld sp, 0(a1)
-  ld ra, 0(sp)
-  ld s0, 16(sp)
-  ld s1, 24(sp)
-  ld s2, 32(sp)
-  ld s3, 40(sp)
-  ld s4, 48(sp)
-  ld s5, 56(sp)
-  ld s6, 64(sp)
-  ld s7, 72(sp)
-  ld s8, 80(sp)
-  ld s9, 88(sp)
-  ld s10, 96(sp)
-  ld s11, 104(sp)
-  ld sp, 8(sp)
+  ld sp, PCB_KERNEL_SP(a1)
+  ld ra, SWITCH_TO_RA(sp)
+  ld s0, SWITCH_TO_S0(sp)
+  ld s1, SWITCH_TO_S1(sp)
+  ld s2, SWITCH_TO_S2(sp)
+  ld s3, SWITCH_TO_S3(sp)
+  ld s4, SWITCH_TO_S4(sp)
+  ld s5, SWITCH_TO_S5(sp)
+  ld s6, SWITCH_TO_S6(sp)
+  ld s7, SWITCH_TO_S7(sp)
+  ld s8, SWITCH_TO_S8(sp)
+  ld s9, SWITCH_TO_S9(sp)
+  ld s10, SWITCH_TO_S10(sp)
+  ld s11, SWITCH_TO_S11(sp)
+  ld sp, SWITCH_TO_SP(sp)
 
   mv tp, a1
-  addi sp, sp, 112
+  addi sp, sp, SWITCH_TO_SIZE
   jr ra
 ENDPROC(switch_to)
 
 ENTRY(ret_from_exception)
   /* TODO: [p2-task3] restore context via provided macro and return to sepc */
   /* HINT: remember to check your sp, does it point to the right address? */
+  RESTORE_CONTEXT
+  sret
 ENDPROC(ret_from_exception)
 
 ENTRY(exception_handler_entry)
 
   /* TODO: [p2-task3] save context via the provided macro */
-
+  SAVE_CONTEXT
 
   /* TODO: [p2-task3] load ret_from_exception into $ra so that we can return to
    * ret_from_exception when interrupt_help complete.
    */
+  mv a0,sp
+  ld a1,OFFSET_REG_SBADADDR(sp)
+  ld a2,OFFSET_REG_SCAUSE(sp)
+  la ra,ret_from_exception
 
 
   /* TODO: [p2-task3] call interrupt_helper
    * NOTE: don't forget to pass parameters for it.
    */
+  j interrupt_helper
 
 
 ENDPROC(exception_handler_entry)
