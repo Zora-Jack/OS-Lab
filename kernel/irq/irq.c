@@ -17,7 +17,12 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
     int is_interrupt = scause >> 63;
     uint64_t cause = scause &~(1ULL<<63);
     if (is_interrupt){
-        handle_other(regs,stval,scause);
+        if (cause>=IRQC_COUNT){
+            handle_other(regs,stval,scause);
+        }
+        else{
+            irq_table[cause](regs,stval,scause);
+        }
     }
     else{
         if (cause>=EXCC_COUNT){
@@ -35,6 +40,9 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
+    uint64_t next_tick=get_ticks()+TIMER_INTERVAL;
+    bios_set_timer(next_tick);
+    do_scheduler();
 }
 
 void init_exception()
@@ -48,6 +56,10 @@ void init_exception()
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
+    for (int i=0;i<IRQC_COUNT;i++){
+        irq_table[i]=handle_other;
+    }
+    irq_table[IRQC_S_TIMER]=handle_irq_timer;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
     setup_exception();
