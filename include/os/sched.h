@@ -85,6 +85,12 @@ typedef struct pcb
     /* time(seconds) to wake up sleeping PCB */
     uint64_t wakeup_time;
 
+    int workload;
+    uint64_t total_ticks;
+    uint64_t period_ticks;
+    uint64_t step_cost;
+    int score;
+
 } pcb_t;
 
 /* ready queue to run */
@@ -112,6 +118,8 @@ static inline pcb_t *pcb_from_node(list_node_t *node)
 {
     return (pcb_t *)((char *)node - __builtin_offsetof(pcb_t, list));
 }
+
+long do_set_sche_workload(int workload);
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */

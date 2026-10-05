@@ -103,6 +103,10 @@ void sys_sleep(uint32_t time)
     invoke_syscall(SYSCALL_SLEEP,(long)time,0,0,0,0);
 }
 
+void sys_set_sche_workload(int workload)
+{
+    invoke_syscall(SYSCALL_SET_SCHE_WORKLOAD,(long)workload,0,0,0,0);
+}
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */
 /************************************************************/

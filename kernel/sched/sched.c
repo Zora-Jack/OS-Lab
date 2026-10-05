@@ -21,11 +21,71 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
+static pcb_t *pick_next(void)
+{
+    list_node_t *node;
+    uint64_t base = 0;
 
+    /* 找到就绪进程中最小的有效每步开销。 */
+    for (node = ready_queue.next;
+         node != &ready_queue;
+         node = node->next) {
+        pcb_t *task = pcb_from_node(node);
+
+        if (task->step_cost != 0 &&
+            (base == 0 || task->step_cost < base)) {
+            base = task->step_cost;
+        }
+    }
+
+    /* 最小开销对应约 16 的权重，保留一定比例精度。 */
+    uint64_t unit = base / 16;
+    if (unit == 0) {
+        unit = 1;
+    }
+
+    pcb_t *next = NULL;
+    int total = 0;
+
+    for (node = ready_queue.next;
+         node != &ready_queue;
+         node = node->next) {
+        pcb_t *task = pcb_from_node(node);
+        uint64_t weight = 16;
+
+        /* 尚未获得有效测量的进程使用默认权重。 */
+        if (task->step_cost != 0) {
+            weight = task->step_cost / unit;
+
+            if (weight < 1) {
+                weight = 1;
+            }
+            if (weight > 256) {
+                weight = 256;
+            }
+        }
+
+        task->score += (int)weight;
+        total += (int)weight;
+
+        if (next == NULL || task->score > next->score) {
+            next = task;
+        }
+    }
+
+    next->score -= total;
+    return next;
+}
 
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
+    pcb_t *prev=current_running;
+    pcb_t *next;
+    uint64_t now=get_ticks();
+    if (prev!=&pid0_pcb){
+        prev->total_ticks+=now-prev->period_ticks;
+    }
     check_sleeping();
 
     /************************************************************/
@@ -33,8 +93,7 @@ void do_scheduler(void)
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
-    pcb_t *prev=current_running;
-    pcb_t *next;
+    
     if(prev!=&pid0_pcb && prev->status==TASK_RUNNING){
         //加入队列
         prev->status=TASK_READY;
@@ -45,12 +104,11 @@ void do_scheduler(void)
         next=&pid0_pcb;
     }
     else{
-        list_node_t *node = ready_queue.next;
-        next = pcb_from_node(node);
-        list_del(node);
+        next = pick_next(); 
+        list_del(&next->list);
     }
     next->status=TASK_RUNNING;
-    
+    next->period_ticks=get_ticks();
     
     // TODO: [p2-task1] switch_to current_running
     if (prev!=next){
@@ -83,7 +141,32 @@ void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
     pcb_t * pcb=pcb_from_node(pcb_node);
+    pcb->score=0;
     pcb->status=TASK_READY;
     list_del(pcb_node);
     list_add_tail(pcb_node,&ready_queue);
+}
+
+long do_set_sche_workload(int workload)
+{
+    pcb_t *task = current_running;
+    uint64_t now = get_ticks();
+    task->total_ticks+=now-task->period_ticks;
+    if (task->workload > workload){
+        int steps = task->workload-workload;
+        uint64_t cost = task->total_ticks / steps;
+        if (cost == 0) {
+            cost = 1;
+        }
+        /* 首次直接采用样本，之后按旧值 3/4、新值 1/4 平滑。 */
+        if (task->step_cost == 0) {
+            task->step_cost = cost;
+        } else {
+            task->step_cost = (3 * task->step_cost + cost) / 4;
+        }
+    }
+    task->workload=workload;
+    task->total_ticks=0;
+    task->period_ticks=now;
+    return 0;
 }
