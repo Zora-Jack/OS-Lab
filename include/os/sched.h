@@ -86,10 +86,12 @@ typedef struct pcb
     uint64_t wakeup_time;
 
     int workload;
+    int round_steps;
     uint64_t total_ticks;
     uint64_t period_ticks;
     uint64_t step_cost;
-    int score;
+    uint64_t vruntime;
+    uint32_t sched_weight;
 
 } pcb_t;
 

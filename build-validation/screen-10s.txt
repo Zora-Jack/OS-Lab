@@ -1,0 +1,59 @@
+> [TASK] This task is to test scheduler. (1188)
+> [TASK] This task is to test scheduler. (990)
+> [TASK] Applying for a lock.
+> [TASK] Applying for a lock.
+> [TASK] This task is to test sleep. (9)
+> [TASK] This is a thread to timing! (10/102172182 seconds).
+                                                      \======
+                                                        //
+                                       -=\c                 \\
+                                          `             \======
+                                                           //
+                                              '-'
+                                    \======
+                                       //
+                                                               \\
+                                                            \======
+                                                              //
+                                                      \\
+                                                   \======
+                                                      //
+[fly1] cycles: 5800, used time per round: 1372684 tick.
+[fly2] cycles: 11200, used time per round: 1747797 tick.
+[fly3] cycles: 16200, used time per round: 2675114 tick..
+[fly4] cycles: 16000, used time per round: 3933472 tick..
+[fly5] cycles: 32500, used time per round: 6875128 tick..
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

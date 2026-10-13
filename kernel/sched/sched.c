@@ -6,6 +6,7 @@
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
+#define VRUNTIME_SCALE (1ULL << 20)
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
@@ -20,6 +21,20 @@ LIST_HEAD(sleep_queue);
 
 /* global process id */
 pid_t process_id = 1;
+static uint64_t min_vruntime = 0;
+static void account_running(pcb_t *task,uint64_t now){
+    if (task==&pid0_pcb){
+        return;
+    }
+    uint64_t elapsed = now-task->period_ticks;
+    uint32_t weight= task->sched_weight;
+    if (weight==0){
+        weight=16;
+    }
+    task->total_ticks+=elapsed;
+    task->vruntime+=elapsed*VRUNTIME_SCALE/weight;
+    task->period_ticks=now;
+}
 
 static pcb_t *pick_next(void)
 {
@@ -45,7 +60,6 @@ static pcb_t *pick_next(void)
     }
 
     pcb_t *next = NULL;
-    int total = 0;
 
     for (node = ready_queue.next;
          node != &ready_queue;
@@ -65,15 +79,17 @@ static pcb_t *pick_next(void)
             }
         }
 
-        task->score += (int)weight;
-        total += (int)weight;
+        task->sched_weight = (uint32_t)weight;
 
-        if (next == NULL || task->score > next->score) {
+        if (next == NULL || task->vruntime < next->vruntime) {
             next = task;
         }
     }
 
-    next->score -= total;
+    if (next != NULL &&
+        next->vruntime > min_vruntime) {
+        min_vruntime = next->vruntime;
+    }
     return next;
 }
 
@@ -83,9 +99,7 @@ void do_scheduler(void)
     pcb_t *prev=current_running;
     pcb_t *next;
     uint64_t now=get_ticks();
-    if (prev!=&pid0_pcb){
-        prev->total_ticks+=now-prev->period_ticks;
-    }
+    account_running(prev,now);
     check_sleeping();
 
     /************************************************************/
@@ -141,7 +155,9 @@ void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
     pcb_t * pcb=pcb_from_node(pcb_node);
-    pcb->score=0;
+    if (pcb->vruntime < min_vruntime) {
+        pcb->vruntime = min_vruntime;
+    }
     pcb->status=TASK_READY;
     list_del(pcb_node);
     list_add_tail(pcb_node,&ready_queue);
@@ -149,12 +165,18 @@ void do_unblock(list_node_t *pcb_node)
 
 long do_set_sche_workload(int workload)
 {
+     if (workload <= 0) {
+        return -1;
+    }
     pcb_t *task = current_running;
     uint64_t now = get_ticks();
-    task->total_ticks+=now-task->period_ticks;
-    if (task->workload > workload){
-        int steps = task->workload-workload;
-        uint64_t cost = task->total_ticks / steps;
+    account_running(task,now);
+    if (task->workload<0){
+        task->round_steps = workload;
+        task->total_ticks = 0;
+    }
+    else if (task->workload == 1 && workload > 1 ){
+        uint64_t cost = task->total_ticks / (uint64_t)task->round_steps;
         if (cost == 0) {
             cost = 1;
         }
@@ -164,9 +186,13 @@ long do_set_sche_workload(int workload)
         } else {
             task->step_cost = (3 * task->step_cost + cost) / 4;
         }
+        task->round_steps = workload;
+        task->total_ticks = 0;
+    }
+    else if(workload>=task->workload){
+        task->round_steps = workload;
+        task->total_ticks = 0;
     }
     task->workload=workload;
-    task->total_ticks=0;
-    task->period_ticks=now;
     return 0;
 }
