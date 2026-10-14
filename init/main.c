@@ -134,6 +134,24 @@ static void init_pcb(void)
     pid0_pcb.user_sp = INIT_USER_STACK;
     pid0_pcb.status=TASK_RUNNING;
     for (int i=0;i<tasknum;i++){
+        /*
+        if(strcmp(tasks[i].name,"fly")!=0&&
+           strcmp(tasks[i].name,"lock1")!=0&&
+           strcmp(tasks[i].name,"lock2")!=0&&
+           strcmp(tasks[i].name,"print1")!=0&&
+           strcmp(tasks[i].name,"print2")!=0&&
+           strcmp(tasks[i].name,"sleep")!=0&&
+           strcmp(tasks[i].name,"timer")!=0){
+            continue;
+        }
+       */
+        if(strcmp(tasks[i].name,"fly1")!=0&&
+           strcmp(tasks[i].name,"fly2")!=0&&
+           strcmp(tasks[i].name,"fly3")!=0&&
+           strcmp(tasks[i].name,"fly4")!=0&&
+           strcmp(tasks[i].name,"fly5")!=0){
+            continue;
+        }
         ptr_t entry_point=load_task_img(tasks[i].name);
         if (entry_point == 0) {
             bios_putstr("Failed to load application.\n\r");

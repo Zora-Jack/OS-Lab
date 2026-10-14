@@ -8,7 +8,7 @@
  */
 
 #define CYCLE_PER_MOVE 10
-#define START_POINT 50 //0~50
+#define START_POINT 0 //0~50
 
 static char blank[] = {"                                                                               "};
 static char plane1[] = {"    \\\\   "};

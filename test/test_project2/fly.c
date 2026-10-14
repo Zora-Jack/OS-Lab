@@ -18,7 +18,7 @@ static char plane7[] = {"        '-'      "};
 
 int main(void)
 {
-    int j = 27;
+    int j = 5;
 
     while (1)
     {

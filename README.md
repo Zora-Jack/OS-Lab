@@ -1,229 +1,490 @@
-## Task 1～5 要完成什么？
+# RISC-V 操作系统实验记录：进程调度与系统调用
 
-这些任务建立在 Prj1 的启动与镜像加载功能之上。Prj1 让应用开始执行；Prj2 让多个进程能够暂停、恢复、等待资源，并最终由内核主动分配 CPU。以下是实验目标与待实现设计，不代表当前代码已完成。
+> 实验状态：最终验收通过（由实验完成者确认）。本文依据当前工作区实现整理，记录实现方法、构建运行方式和调试经验；验收结论不等同于本文整理过程中重新执行了一次完整验收。
+>
+> 本文为脱敏记录：不记录个人姓名、学号、账号、本机绝对路径或含身份信息的原始启动日志。文件链接使用仓库相对路径，命令默认在项目根目录执行。脱敏范围为本 README，不代表整个仓库及 Git 历史已完成脱敏；课程框架的版权声明保持原样。
 
-### Task 1：实现非抢占式调度
+## 1. 实验目标与最终进度
 
-**目标：** 让 `print1`、`print2`、`fly` 三个进程轮流运行。每个进程主动调用 `sys_yield()` 让出 CPU，再次被选中时从暂停的位置继续。
+本实验在已有镜像制作、引导和应用加载机制上，实现多个进程的创建、上下文切换、互斥同步、用户态系统调用、睡眠、时钟抢占和基于进度反馈的调度。
 
-**需要完成：**
+| 阶段 | 实现内容 | 当前状态 |
+| --- | --- | --- |
+| 镜像与启动基础 | ELF 提取、双镜像布局、任务表、按名字加载应用 | 已实现，作为本实验基础 |
+| Task 1 | PCB、初始栈、就绪队列、主动让出与上下文切换 | 已实现；最终版本已演进为用户态与抢占式调度 |
+| Task 2 | 自旋锁、同 key 互斥锁、阻塞与唤醒 | 已实现 |
+| Task 3 | 异常现场、U 模式启动、ecall、系统调用分发、睡眠 | 已实现 |
+| Task 4 | 定时器中断、抢占调度、空闲进程与到期唤醒 | 已实现 |
+| Task 5 | 工作量反馈、每步开销估计、加权虚拟运行时间调度 | 已实现 |
+| 最终验收 | 本次实验整体验收 | 已通过，依据实验完成者确认 |
 
-- 在 `init_pcb()` 中加载测试应用、分配栈、设置 PCB 状态和队列节点，初始化 `current_running`。
-- 在 `init_pcb_stack()` 中构造第一次运行需要的现场，设置应用入口和栈位置。
-- 实现链表操作、就绪队列和 `do_scheduler()`，处理普通进程轮转、首次调度、选回自己及空队列等情况。
-- 实现 `switch_to()`，按统一布局保存和恢复寄存器、切换栈，并正确维护 `tp`。
-- 通过跳转表实现 `sys_yield`、`sys_move_cursor`、`sys_write`、`sys_reflush`。这些接口此时还不是通过 ecall 实现的用户态系统调用。
-- 在非抢占式测试中取消相应 `sys_yield()` 的注释，并为这一阶段选择合适的构建和加载任务。
+当前代码快照的配置：
 
-代码入口：[main.c](./init/main.c)（第 94 行，初始现场；第 116 行，PCB 初始化）、[sched.c](./kernel/sched/sched.c)（第 24 行，调度器）、[entry.S](./arch/riscv/kernel/entry.S)（第 52 行，切换）、[用户 syscall.c](./tiny_libc/syscall.c)（第 17 行起，跳转表接口）。
+- `PROJECT_IDX = 2`，测试程序来自 `test/test_project2/`。
+- Makefile 默认编译并打包该目录中的全部 `.c` 应用。
+- `init_pcb()` 当前只为 `fly1`～`fly5` 创建进程；其他程序即使在镜像里也不会启动。
+- `TIMER_INTERVAL = 20000`，单位为硬件时间计数 tick，不能直接当作毫秒。
+- 五架小飞机的起点均为 `0`，`CYCLE_PER_MOVE` 分别为 `10、20、30、40、50`。
+- 小飞机测试中的主动 `sys_yield()` 保持注释，依靠时钟抢占推进。
 
-**测试现象：** [print1.c](./test/test_project2/print1.c) 与 [print2.c](./test/test_project2/print2.c) 在各自位置持续打印，计数推进速度应基本接近；[fly.c](./test/test_project2/fly.c) 的飞机持续移动。不能只有第一个程序一直运行，也不能每次切换都从应用入口重新开始。
+这些是记录整理时的配置，不代表每个阶段的验收都使用同一组参数。文中不补写未保存的评分、精确速度或验收截图。
 
-**对应 review 第 1～4 题：** PCB 和初始栈提供切换条件，保存规则定义现场布局，调度器选人，switch_to 真正切换。
+## 2. 环境、构建与关键文件
 
-### Task 2：实现锁、阻塞和唤醒
+使用 Linux 主机、GNU Make、主机 GCC、Python 3、RISC-V 交叉工具链，以及课程配套 QEMU/U-Boot。交叉工具链前缀为 `riscv64-unknown-linux-gnu-`。编译选项包括 `-O0`、`-ggdb3`、`-mcmodel=medany`，便于源码调试。
 
-**目标：** 多个进程访问同一共享资源时，通过互斥锁保证临界区互斥。拿不到锁的进程进入等待队列，把 CPU 让给其他进程。
+QEMU 使用 `virt` 机器、256 MiB 内存及 VirtIO 块设备。Makefile 含课程专用参数 `-d oslab`，应使用匹配的课程 QEMU。可通过 `DIR_OSLAB`、`QEMU`、`UBOOT` 等 Make 变量适配本机环境，无需在记录中公开个人目录。
 
-**需要完成：**
+| 文件 | 作用 |
+| --- | --- |
+| [Makefile](./Makefile) | 编译、镜像、运行与调试入口 |
+| [tools/createimage.c](./tools/createimage.c) | 提取 ELF 可加载段，生成镜像和任务表 |
+| [tools/packimage.py](./tools/packimage.py) | 合并 QEMU 磁盘镜像 |
+| [bootblock.S](./arch/riscv/boot/bootblock.S) | 加载内核、读取任务表、传递启动参数 |
+| [head.S](./arch/riscv/kernel/head.S) | 清零内核 BSS，设置栈并进入 C 入口 |
+| [init/main.c](./init/main.c) | 任务信息、PCB、初始现场和内核初始化 |
+| [loader.c](./kernel/loader/loader.c) | 根据任务名读盘加载应用 |
+| [sched.h](./include/os/sched.h)、[list.h](./include/os/list.h) | PCB、现场结构与双向循环链表 |
+| [sched.c](./kernel/sched/sched.c)、[time.c](./kernel/sched/time.c) | 调度、运行时间统计、阻塞、睡眠与唤醒 |
+| [entry.S](./arch/riscv/kernel/entry.S)、[trap.S](./arch/riscv/kernel/trap.S) | 上下文切换、异常入口与恢复 |
+| [irq.c](./kernel/irq/irq.c) | 异常/中断分发和定时器处理 |
+| [lock.c](./kernel/locking/lock.c) | 自旋锁和阻塞式互斥锁 |
+| [内核 syscall.c](./kernel/syscall/syscall.c)、[用户 syscall.c](./tiny_libc/syscall.c) | 系统调用两端 |
+| [screen.c](./drivers/screen.c)、[printf.c](./tiny_libc/printf.c) | 屏幕缓冲、串口刷新与格式化输出 |
 
-- 实现框架中的自旋锁相关操作及互斥锁初始化、获取、释放接口，理解两类锁的等待方式不同。
-- 初始化锁表和每把锁的等待队列。按测试中相同 key 获取同一逻辑锁，不能给两个竞争者各分配一把互不关联的锁。
-- 实现 `do_block()` 和 `do_unblock()`，维护状态和队列；调度器不得把已阻塞的进程重新放回就绪队列。
-- 接通用户侧互斥锁接口；明确采用“唤醒后重新竞争”还是“直接交接”的规则。
-- 在非抢占式测试中启用必要的 yield，使持锁者与等待者的交错执行能够被观察到。
+基本命令：
 
-代码入口：[lock.c](./kernel/locking/lock.c)（第 8 行起，锁操作）、[lock.h](./include/os/lock.h)（第 45 行，互斥锁和等待队列）、[sched.c](./kernel/sched/sched.c)（第 48 行，阻塞；第 53 行，唤醒）、[用户 syscall.c](./tiny_libc/syscall.c)（第 41 行起，锁接口）。
-
-**测试现象：** [lock1.c](./test/test_project2/lock1.c) 与 [lock2.c](./test/test_project2/lock2.c) 使用同一个 key 竞争锁。一方持锁时，另一方不能同时进入临界区；释放后等待者最终能够继续。持锁者主动让出 CPU 也不应失去锁的互斥效果，其他就绪进程应能继续运行。
-
-**对应 review 第 4、5 题：** task 1 只需处理“可运行进程之间轮转”；task 2 要区分“主动让出”和“暂时不能运行”，把调度器扩展为理解阻塞状态。
-
-### Task 3：异常处理、系统调用与睡眠
-
-**目标：** 对 A/C-Core，让应用在 U 模式运行，通过 ecall 请求内核服务，并支持阻塞式睡眠。此阶段还没有依靠时钟中断进行抢占。S-Core 的任务 3S 是简化要求：完成必要的异常入口和现场处理，能打印异常报错信息，不要求完成同样的系统调用切换。
-
-**需要完成（A/C-Core）：**
-
-- 设置异常入口，实现现场保存与恢复、原因分发及异常返回；通用寄存器和 CSR 不能被处理过程破坏。
-- 调整 `init_pcb_stack()`，构造用户寄存器、用户栈、sepc 和 sstatus，使首次运行通过 `ret_from_exception` 和 sret 进入 U 模式。
-- 实现 `invoke_syscall()`、系统调用表及 `handle_syscall()`，将之前的接口从跳转表调用升级为 ecall 路径。
-- 正确传递编号、参数与返回值；正常返回的 ecall 将保存的 sepc 加 4。
-- 实现时间查询、`do_sleep()` 和 `check_sleeping()`。睡眠进程进入等待队列，在调度等可执行检查的路径中唤醒到期者。
-
-代码入口：[entry.S](./arch/riscv/kernel/entry.S)（第 5 行，异常保存；第 65 行，异常返回）、[irq.c](./kernel/irq/irq.c)（第 13 行，分发；第 36 行，诊断输出）、[内核 syscall.c](./kernel/syscall/syscall.c)（第 5 行，调用处理）、[用户 syscall.c](./tiny_libc/syscall.c)（第 8 行，调用入口）、[sched.c](./kernel/sched/sched.c)（第 39 行，睡眠）、[time.c](./kernel/sched/time.c)（第 34 行，到期检查）。
-
-**测试现象：** 原有打印和锁接口经过系统调用后仍正确工作；[sleep.c](./test/test_project2/sleep.c) 睡眠期间不占用 CPU，其他进程继续运行，到期后能恢复；[timer.c](./test/test_project2/timer.c) 能查询时间。在此非抢占阶段，应保持测试所需的主动让出，否则不让出 CPU 的进程会阻止调度检查。S-Core 应能输出寄存器及异常原因等诊断信息。
-
-**对应 review 第 6～9 题，以及第 5、10 题：** 异常入口提供进入内核的通道，现场保护保证返回正确，系统调用提供服务分发；睡眠复用 task 2 的阻塞／唤醒能力。
-
-### Task 4：时钟中断与抢占式调度
-
-**目标：** 即使某个普通进程不主动 yield，内核仍能定期获得控制权，进行时间片轮转和睡眠唤醒。
-
-**需要完成：**
-
-- 正确设置定时器事件和相关中断使能，将时钟中断接到相应处理函数。
-- 在时钟处理路径中安排下一次定时器事件、检查到期睡眠进程，并执行调度。
-- 确保任意指令边界被打断后能够恢复正确现场，处理全体普通进程阻塞时的空闲路径。
-- 检查调度队列、锁等内核操作在新增抢占条件下是否仍保持一致，避免在关键数据修改到一半时被不恰当地重入。
-
-代码入口：[trap.S](./arch/riscv/kernel/trap.S)（第 4 行，异常入口配置）、[entry.S](./arch/riscv/kernel/entry.S)（第 27 行，中断使能）、[irq.c](./kernel/irq/irq.c)（第 19 行，时钟处理）、[kernel.h](./include/os/kernel.h)（第 71 行，定时器接口）、[sched.c](./kernel/sched/sched.c)（第 24 行，调度）。
-
-**测试现象：** 不依赖测试程序中的主动 yield，多个持续运行的程序仍能推进；睡眠进程能够由时钟路径检查并唤醒；锁的互斥与阻塞语义仍正确。CPU 时间公平不代表所有程序业务进度完全相同。课件还要求 A/C-Core 通过 `loadbootd` 检查，不能以同一特权级直接调用内核函数代替用户态系统调用。
-
-**对应 review 第 7、8、10 题，并复用第 1、4、5 题：** task 3 已解决“如何保存现场并进入内核”，task 4 增加“程序不主动请求时也能进入内核”，继续调用同一个调度与切换机制。
-
-### Task 5：根据进度动态调整调度策略
-
-**目标：** 五个飞机测试的每步工作量和起点不同，要求通过内核调度让它们表现出接近的飞行速度，而不是只平均分配 CPU 时间。
-
-**需要完成：**
-
-- 为 `sys_set_sche_workload()` 补齐用户接口、系统调用编号、内核处理和必要的 PCB 信息。
-- 根据程序上报的信息跟踪实际进度。当前测试传入 `60-i`，表示与当前位置相关的剩余距离，设计中要明确其含义。
-- 根据一段时间内的进度反馈动态调整时间片、权重或优先级，给实际推进较慢的进程更多运行机会；具体算法由自己设计。
-- 考虑不同初始位置、每轮重置及进度变化，不能只看某一刻的绝对位置，也不能依赖事先知道每个程序的 CYCLE_PER_MOVE。
-- 避免饥饿和零时间片，让所有飞机持续推进；保留前面任务的系统调用、锁、睡眠等功能。
-
-代码入口：[fly1.c](./test/test_project2/fly1.c)（第 27 行，进度上报）、[fly2.c](./test/test_project2/fly2.c)、[fly3.c](./test/test_project2/fly3.c)、[fly4.c](./test/test_project2/fly4.c)、[fly5.c](./test/test_project2/fly5.c)、[sched.c](./kernel/sched/sched.c)（第 24 行，策略入口）、[用户 syscall.c](./tiny_libc/syscall.c)、[内核 syscall.c](./kernel/syscall/syscall.c)。
-
-**测试现象：** 五个飞机都持续移动，速度接近，不能用“快的飞一段就停下来等慢的”制造表面一致；改变起点或工作量后，策略仍能根据反馈调整。指导书说明 C-Core 的功能是叠加的，还要支持各项功能相关进程同时运行。
-
-**对应 review 第 4、6、7、10 题的延伸：** 利用系统调用接收进度，利用时间和时钟获得运行机会，在已有调度器中改变选择及时间分配策略，无需重新发明上下文切换。
-
-## 这些任务和 review 问题怎样连起来？
-
-```text
-Task 1：能切换
-   ↓ 增加等待队列与状态转换
-Task 2：能阻塞、能唤醒
-   ↓ 增加用户态入口、异常现场和服务分发
-Task 3：能通过系统调用请求服务，也能睡眠
-   ↓ 增加周期性进入内核的机会
-Task 4：能强制抢占，持续调度和检查睡眠
-   ↓ 根据进度反馈改变 CPU 分配
-Task 5：能针对工作负载调整调度策略
+```bash
+make image          # 生成 QEMU 使用的 build/image
+make run            # 重新制作镜像并启动 QEMU
+make debug          # 重新制作镜像，启动并暂停 CPU，等待 GDB
+make gdb            # 另一个终端执行，加载内核符号并连接 :1234
+make board-image    # 生成上板用的 kernel_image 和 app_image
 ```
 
-下面的问题编号对应后面的 10 个 review 问答：
+`make board-image` 仅制作镜像。写入实体磁盘是另外的部署步骤，需要按实际设备配置，本文不记录个人设备标识或提供固定磁盘写入命令。
 
-| 想回答的整体问题 | 应连接哪些 review 问题 |
-|---|---|
-| 一个程序如何第一次运行？ | 第 2 题准备 PCB 和初始栈 → 第 3 题确定现场布局 → 第 4 题选中它 → 第 1 题恢复现场；任务 3 再接第 9 题进入 U 模式 |
-| 已运行的进程如何暂停并继续？ | 第 4 题决定切换 → 第 1、3 题保护切换现场；如果由异常进入内核，还需第 8 题保护用户现场 |
-| 没拿到锁或请求睡眠后怎么办？ | 第 5 题阻塞 → 第 4 题运行其他进程 → 锁释放或第 10 题检查到期 → 回到 READY → 再次调度 |
-| 用户怎样请求内核服务？ | 第 7 题准备入口 → 第 8 题保存现场 → 第 6 题按编号和参数处理 → 恢复现场、返回用户 |
-| 不主动 yield 的进程怎样被切走？ | 第 7 题设置时钟与使能 → 第 8 题保护中断现场 → 第 10 题检查睡眠 → 第 4、1 题调度与切换 |
+## 3. 镜像制作与应用加载
 
-以 `sys_sleep(3)` 为例，整套设计最终连成一条路径：
+### 3.1 从 ELF 到磁盘镜像
 
-```text
-用户请求 sleep（第 6 题）
-    → 通过已配置的异常入口进入内核（第 7 题）
-    → 保存用户现场（第 8 题）
-    → 当前进程进入 BLOCKED 和睡眠队列（第 5、10 题）
-    → 调度并切换到其他进程（第 4、1、3 题）
-    → 调度检查或时钟路径发现时间到（第 10 题）
-    → 原进程回到 READY，再次被调度
-    → 恢复内核调用过程，完成 sleep
-    → 将返回结果写入用户现场，恢复现场并 sret（第 6、8 题）
+构建先生成 `bootblock`、内核 ELF `main` 和各个应用 ELF，然后在构建目录执行类似命令：
+
+```bash
+./createimage --extended bootblock main fly print1 print2
 ```
 
-PPT 第 23 页主要考察“内核怎样管理并切换执行流”；第 46 页主要考察“怎样安全进入和离开内核，以及怎样获得调度时机”。两页讨论的是同一批进程、PCB、栈和调度器的不同侧面。任务 5 是利用这些机制进一步设计策略。
+`createimage` 只处理命令行传入的文件，不扫描测试目录，也不读取 `init_pcb()` 的运行名单。前两个文件属于引导和内核，后面的文件依次对应任务表下标 `0、1、2……`。
 
-等级范围：S-Core 为 task 1、2 和简化的 3S；A-Core 为 task 1～4；C-Core 为 task 1～5。
+处理过程：
 
-## 1. switch_to 的工作机制是什么？如何支持两个进程的上下文切换？
+1. 读取 `Elf64_Ehdr`，取得 `e_entry`、`e_phoff`、`e_phnum`、`e_phentsize`。
+2. 通过 `e_phoff + ph * e_phentsize` 定位每个程序头。
+3. 仅处理 `PT_LOAD` 段，从 ELF 的 `p_offset` 处复制 `p_filesz` 字节。
+4. bootblock 和内核写入 `kernel_image`；bootblock 补齐到 512 字节。
+5. 应用内容连续写入 `app_image`，应用之间不逐个做扇区对齐。
+6. 将应用信息表追加到 `kernel_image` 尾部，再回填首扇区元数据。
+7. `packimage.py` 在内核镜像后补齐到扇区边界，追加应用镜像，最后补齐整个磁盘镜像。
 
-代码定位：[entry.S](./arch/riscv/kernel/entry.S)（第 52 行，switch_to）、[sched.h](./include/os/sched.h)（第 65 行，PCB）、[regs.h](./arch/riscv/include/asm/regs.h)（第 93 行起，现场偏移）。
+ELF 调试信息不被完整复制进磁盘镜像，所以 GDB 调试要保留原 ELF 文件。BSS 不按 `p_memsz - p_filesz` 写入镜像，由内核和用户启动代码分别清零。
 
-**Review 回答：** switch_to 接收旧进程和新进程的 PCB 指针，先在旧进程栈上保存 ra、sp、s0～s11，并把现场位置记录到旧 PCB 的 kernel_sp。然后从新 PCB 的 kernel_sp 找到并恢复目标现场，切换栈和寄存器，通过恢复后的 ra 继续目标进程。各进程的栈保留在原处，不复制整份栈；保存、恢复和初始化必须遵循相同布局，同时正确维护 tp/current_running。调度器决定选谁，switch_to 完成实际切换。
+```text
+build/image
+┌────────────────────────────────┐
+│ bootblock + 元数据，合计512字节 │
+├────────────────────────────────┤
+│ 内核可加载内容                 │
+├────────────────────────────────┤
+│ task_info_t 数组               │
+├────────────────────────────────┤
+│ 补零至扇区边界                 │
+├────────────────────────────────┤ ← app_base_sector × 512
+│ 应用0、应用1、应用2……          │
+├────────────────────────────────┤
+│ 末尾扇区补零                   │
+└────────────────────────────────┘
+```
 
-![保存 A 的现场，恢复 B 的现场，再沿 B 的调用链继续执行](./docs/review/switch-context.svg)
+首扇区元数据按小端写入：
 
-## 2. 初始化 PCB 和内核栈时需要做哪些事情？
+| 偏移 | 字节数 | 含义 |
+| --- | --- | --- |
+| `0x1f2` | 4 | 应用镜像起始扇区 |
+| `0x1f6` | 4 | 任务表相对镜像起点的字节偏移 |
+| `0x1fa` | 2 | 应用数量 |
+| `0x1fc` | 2 | 内核内容占用扇区数，向上取整 |
+| `0x1fe` | 2 | `55 aa` 引导签名 |
 
-代码定位：[main.c](./init/main.c)（第 116 行，init_pcb；第 94 行，init_pcb_stack）、[mm.c](./kernel/mm/mm.c)（第 6、14 行，栈分配）、[sched.c](./kernel/sched/sched.c)（第 10 行起，pcb 数组与 pid0_pcb）。
+### 3.2 任务表和 ID
 
-**Review 回答：** 先加载应用取得启动入口，为进程选择 PCB、分配独立且对齐的栈，设置 PID、READY 状态、队列节点、光标等字段。按 switch_to 的恢复布局在内核栈中构造初始现场：task 1 将初始 ra 设为应用 _start，按恢复约定准备 sp 和其他寄存器，并在 PCB.kernel_sp 中记录现场位置。准备成功后加入就绪队列，由调度器首次启动。同时初始化 pid0_pcb 和 current_running，使初始内核执行流也能正常切换。
+每条 `task_info_t` 为 48 字节：
 
-PCB 存在内核全局数组中，栈另行分配。两种现场结构都预留在内核栈；用户异常现场中保存的用户 sp 指向独立用户栈。Task 3 的用户态启动设置见第 9 题。
+```c
+char name[32];
+uint32_t imageoffset;
+uint32_t app_size;
+uint64_t app_entry_loc;
+```
 
-![PCB、内核栈中的两层初始现场与独立用户栈的关系](./docs/review/initial-stack.svg)
+`imageoffset` 相对 `app_image` 起点；`app_size` 是实际打包字节数；`app_entry_loc` 来自 ELF 入口，当前加载器也将其用作目标加载地址。
 
-## 3. switchto_context_t 保存哪些内容？为什么不保存所有寄存器？
+任务表下标由打包顺序决定，不是程序的永久编号。当前 PCB 使用 `pcb[i].pid = i + 1`，因此表下标与 PID 也不能混为一谈。按默认文件集合和排序，`fly` 是下标 0，`fly1`～`fly5` 是下标 1～5；当前仅启动五架小飞机时，PID 为 2～6。改变构建列表后应重新检查任务表。
 
-代码定位：[sched.h](./include/os/sched.h)（第 51 行，switchto_context_t；第 38 行，regs_context_t）、[regs.h](./arch/riscv/include/asm/regs.h)（第 97 行起，切换现场布局）。
+### 3.3 启动后从磁盘到内存
 
-**Review 回答：** switchto_context_t 保存 ra、sp、s0～s11，共14个槽位，在 RV64 下占112字节。ra 和 sp 用于恢复执行位置与栈，s0～s11 是调用约定要求保留的被调用者保存寄存器。主动切换通过正常函数调用进入，调用者已经负责保留跨调用仍需要的 a、t 寄存器值，因此这里不重复保存全部通用寄存器。异步中断不能依赖提前保存，需要更完整的 regs_context_t。两种结构的 regs 数组布局不同，不能混用下标；tp/current_running 也需按框架约定维护。
+bootblock 从扇区 1 读取内核到 `0x50201000`，把任务表所在扇区读到 `0x50400000` 暂存区，并通过 `a0/a1/a2` 传递有效任务表地址、任务数量和应用起始扇区。`head.S` 清零 BSS、设置内核栈后调用 `main()`；`init_task_info()` 校验范围并复制任务表。
 
-![切换现场的寄存器布局，以及它与异常现场的区别](./docs/review/context-layout.svg)
+`load_task_img(name)` 按名称查表，计算：
 
-## 4. do_scheduler 的工作流程是什么？
+```text
+起始扇区 = app_base_sector + imageoffset / 512
+扇区内偏移 = imageoffset % 512
+读取扇区数 = ceil((扇区内偏移 + app_size) / 512)
+```
 
-代码定位：[sched.c](./kernel/sched/sched.c)（第 24 行，do_scheduler；第 12、18 行起，pid0 和队列）、[sched.h](./include/os/sched.h)（第 97 行，current_running）、[list.h](./include/os/list.h)（第 43 行，链表节点）。
+先整扇区读入临时缓冲区，再从扇区内偏移处复制 `app_size` 字节到入口地址。之后建立 PCB 和初始现场，真正执行应用由调度器完成。
 
-**Review 回答：** 我选择运行者出队的就绪队列轮转，pid0 单独作为空闲后备。调度器先保存 prev，task 3 起检查并唤醒到期睡眠者；若当前普通进程仍为 RUNNING，就改为 READY 并加入队尾，BLOCKED 和 EXITED 不重新排队。随后取队首作为 next，队列为空时选择 pid0，更新目标状态和 current_running/tp；仅当 prev 与 next 不同时调用 switch_to。被唤醒的进程加入队尾，不强制立即运行。加入抢占后，必须保护状态、队列和当前指针更新的一致性。
+当前镜像生成器连续拼接段，没有按每段 `p_vaddr` 重建任意地址间隙，因此依赖本实验链接布局；这不是通用 ELF 加载器。
 
-![已选择的队列轮转调度流程与空队列、自切换等边界](./docs/review/scheduler-flow.svg)
+## 4. Task 1：PCB、队列与上下文切换
 
-## 5. 当一个进程被阻塞时，内核进行哪些处理？
+`init_pcb()` 加载选中的应用，为每个应用分配独立的内核栈和用户栈，设置 PID、READY 状态、光标和调度统计字段，并加入就绪队列。`pid0_pcb` 表示初始内核执行流，也作为没有普通就绪进程时的空闲后备。
 
-代码定位：[sched.c](./kernel/sched/sched.c)（第 48 行，do_block；第 53 行，do_unblock）、[lock.c](./kernel/locking/lock.c)（第 40、45 行，获取与释放锁）、[lock.h](./include/os/lock.h)（第 45 行，等待队列）。
+队列采用双向循环链表，运行中的普通进程不留在就绪队列。`list_del()` 删除节点后将其恢复为自环，便于安全复用。调度时只把仍为 RUNNING 的普通进程重新置为 READY 并入队，BLOCKED 进程不重新加入就绪队列。
 
-**Review 回答：** 进程等待锁或时间等条件时，do_block 将其设为 BLOCKED，加入相应等待队列并调用调度器。调度器不把阻塞者重新排队，而是切换到其他就绪进程；队列为空则选择 pid0。条件满足后，do_unblock 将它移出等待队列，改为 READY 并加入就绪队列尾部。唤醒不等于立即运行，只有再次被选中才恢复现场，沿原来暂停的调用链继续执行。必须保证状态、队列一致，并防止检查条件与阻塞之间丢失唤醒。
+`switch_to(prev, next)` 在旧内核栈保存 `ra、sp、s0～s11`，将现场地址写入旧 PCB 的 `kernel_sp`，再恢复新进程的栈和寄存器，设置 `tp = next` 并返回。切换现场共 14 个 64 位槽位，即 112 字节。
 
-锁的唤醒还需明确交接规则：若采用图中的“唤醒后重新竞争”，恢复后要重新检查锁，不能认为被唤醒就已经获得锁。持锁进程可以被调度出去，但其他进程不能绕过锁进入同一临界区。
+`current_running` 绑定在 `tp` 寄存器。各进程的栈保留在原内存位置，切换时不复制整份栈。最终版本的进程首次启动还需要异常现场，见 Task 3。
 
-![B 阻塞、被 A 唤醒、等待调度后恢复运行的区别](./docs/review/block-wakeup.svg)
+![上下文切换原理](./docs/review/switch-context.svg)
 
-## 6. syscall 的执行流程是什么？如何传递参数和返回值？
+早期非抢占式阶段依赖应用主动 yield；最终版本已经加入时钟抢占和反馈策略。不能只取消一行 `sys_yield()` 注释，就把最终版本等同于早期阶段。
 
-代码定位：[用户 syscall.c](./tiny_libc/syscall.c)（第 8 行，invoke_syscall）、[entry.S](./arch/riscv/kernel/entry.S)（第 70 行，异常入口）、[irq.c](./kernel/irq/irq.c)（第 13 行，interrupt_helper）、[内核 syscall.c](./kernel/syscall/syscall.c)（第 5 行，handle_syscall）、[main.c](./init/main.c)（第 125 行，init_syscall）。
+## 5. Task 2：锁、阻塞与唤醒
 
-**Review 回答：** Task 3 的用户封装函数通过 invoke_syscall 将调用编号放入 a7、五个参数放入 a0～a4，再执行 ecall。硬件记录陷入原因和返回位置，进入 stvec 指定的汇编入口。入口保护用户现场、准备内核栈，再调用 interrupt_helper，根据 scause 识别 U 模式 ecall。handle_syscall 从保存的 a7 读取编号、从保存的参数槽位取值，检查编号及表项后调用对应服务。正常返回时，将结果写入保存的用户 a0，将保存的 sepc 加4，再恢复现场并 sret。用户从 invoke_syscall 中 ecall 后继续，逐层返回应用；调用若阻塞，可以调度出去，恢复后再完成这条返回路径。
+自旋锁使用 `atomic_swap()` 实现尝试获取和释放。互斥锁按 key 查找或分配，同一 key 返回同一个索引，锁表满时返回 `-1`。
 
-普通 C 调用 invoke_syscall 时，编号通常在 a0、参数在 a1～a5，必须转换成上述系统调用约定。用户 a0、a7 分别保存在 regs[10]、regs[17]，不能用内核当前参数寄存器代替；scause 区分陷入原因，a7 区分具体服务。ecall 固定长4字节，但不能给所有异常／中断的 sepc 统一加4。
+获取互斥锁时循环尝试原子获取：失败就调用 `do_block()`，进入该锁的等待队列并让出 CPU。释放时先解锁，再唤醒一个等待者。当前策略是“唤醒后重新竞争”，不是把锁直接交给等待者，因此恢复后必须继续检查获取结果。
 
-![系统调用的用户传参、两级分发及现场返回](./docs/review/syscall-flow.svg)
+```text
+RUNNING → 获取失败 → BLOCKED / 锁等待队列
+                         ↓ 释放者唤醒
+                       READY / 就绪队列
+                         ↓ 被调度
+                       再次尝试获取锁
+```
 
-## 7. 初始化中断处理时设置哪些寄存器，具体设置为什么值？
+`do_unblock()` 删除等待队列节点、设置 READY 并加入就绪队列。唤醒不代表立即执行，也不代表已经持锁。加入反馈调度后，唤醒还会把过小的 `vruntime` 提升到 `min_vruntime`，避免长期睡眠或阻塞的进程携带过低历史值。
 
-代码定位：[trap.S](./arch/riscv/kernel/trap.S)（第 4 行，setup_exception）、[irq.c](./kernel/irq/irq.c)（第 25 行，init_exception）、[entry.S](./arch/riscv/kernel/entry.S)（第 27、38 行，中断使能辅助函数）、[kernel.h](./include/os/kernel.h)（第 71 行，bios_set_timer）。
+![阻塞与唤醒](./docs/review/block-wakeup.svg)
 
-**Review 回答：** 在运行环境已正确将相关陷入路由到 S 模式的前提下，先准备当前进程、栈和现场保存／返回能力，初始化 exc_table、irq_table，再将 stvec 设置为正确对齐的 exception_handler_entry 地址，采用 Direct 模式。Task 4 将 sie.STIE 设为1，允许监督态定时器中断；在 S 模式需要响应时，将 sstatus.SIE 设为1。通过 bios_set_timer(get_ticks() + interval) 设置未来的绝对截止时间，后续每次时钟处理中在可能切走之前安排下一次事件。处理能力准备好后才能允许响应。scause、sepc、stval 主要由硬件在陷入时记录，处理函数表则是内存中的软件结构。
+## 6. Task 3：异常、用户态、系统调用与睡眠
 
-**名称与边界：** sie 是 Supervisor Interrupt Enable 寄存器，STIE 是其中的 Timer 类别开关；sip 是 Supervisor Interrupt Pending，记录待处理事件。sstatus.SIE 是 S 模式下的全局中断使能位，SPIE 保存先前的 SIE，SPP 记录先前特权级。U 模式下发往更高特权级 S 的中断不受 SIE 同样的屏蔽限制。中断由时钟或设备异步触发，同步异常由当前指令引起；关闭中断不能屏蔽 ecall。当前 enable_preempt 使用全1掩码，不能误称为只开启 STIE。
+### 6.1 两层初始现场
 
-![异常入口、处理表、定时器和使能条件的初始化关系](./docs/review/trap-setup.svg)
+最终版本在内核栈上构造两层现场：
 
-## 8. 进程因异常进入内核时，需要保存哪些上下文？
+- `regs_context_t`：32 个通用寄存器槽位和 4 个 CSR 字段，共 288 字节。
+- `switchto_context_t`：14 个槽位，共 112 字节。
 
-代码定位：[entry.S](./arch/riscv/kernel/entry.S)（第 5、22 行，SAVE_CONTEXT 与 RESTORE_CONTEXT）、[sched.h](./include/os/sched.h)（第 38 行，regs_context_t）、[regs.h](./arch/riscv/include/asm/regs.h)（异常现场偏移）、[irq.c](./kernel/irq/irq.c)（第 36 行，诊断输出）。
+若内核栈顶为 `K`，异常现场在 `K - 288`，切换现场在 `K - 400`。用户栈单独分配。
 
-**Review 回答：** 需要保护被打断程序的整数通用寄存器，包括 ra、sp、gp、tp、a、t、s 寄存器，并保存 sepc、sstatus 等返回所需状态，记录 scause、stval 供分发和诊断。框架的 regs_context_t 包含32个通用寄存器槽位及4个CSR槽位，在RV64下占288字节，存放在当前进程内核栈中。硬件不会自动保存全部寄存器或切换用户栈到内核栈，所以汇编入口必须先保护原值、准备内核栈，再以现场地址、stval、scause 为参数调用 C 函数。返回前恢复通用寄存器和所需 CSR，最后执行 sret；sret 不会自动从栈恢复寄存器。
+初始设置：用户 `sp` 指向用户栈顶，`sepc` 指向应用入口，`sstatus = SR_SPIE`，即 SPP 清零、SPIE 置位；切换现场的 `ra` 指向 `ret_from_exception`。首次被调度后沿以下路径启动：
 
-异步中断前没有普通函数调用，不能依赖调用者提前保护 a、t。ra 保存函数调用返回信息，sepc 保存陷入返回位置，不能互相代替。x0 恒零，sbadaddr 字段用于记录 stval；scause、stval 不必全部写回才能返回。该结构不包含浮点／向量状态。若处理中再调度，还需另存 switchto_context_t：先恢复内核调用过程，再恢复用户异常现场。
+```text
+switch_to → ret_from_exception → 恢复用户现场 → sret → 应用 _start → 用户 main
+```
 
-![硬件记录陷入信息与软件保存内核栈现场的职责分界](./docs/review/trap-context.svg)
+![用户态首次启动](./docs/review/user-start.svg)
 
-## 9. 任务 3 中，init_pcb_stack 需要完成哪些初始化？
+### 6.2 异常入口和恢复
 
-代码定位：[main.c](./init/main.c)（第 94 行，init_pcb_stack）、[entry.S](./arch/riscv/kernel/entry.S)（第 52、65 行，switch_to 与 ret_from_exception）、[sched.h](./include/os/sched.h)（第 38、51 行，两种现场）、[regs.h](./arch/riscv/include/asm/regs.h)（现场偏移）。
+`setup_exception()` 设置 `stvec`，初始化 `sscratch` 并开启 `sstatus.SIE`。汇编入口通过 `tp/sscratch` 配合区分用户陷入与内核陷入，准备合适的栈，保存通用寄存器以及 `sstatus、sepc、stval、scause`，再进入 C 分发函数。
 
-**Review 回答：** Task 3 要通过异常返回首次进入 U 模式，因此需要构造两层现场。切换现场的 ra 设置为 ret_from_exception，PCB.kernel_sp 指向初始切换现场，sp 的恢复与栈调整必须保证异常返回代码能找到 pt_regs。异常现场的 sepc 设置为应用 _start，用户 sp 设置为有效且对齐的用户栈顶，sstatus.SPP 清零、SPIE 置一，其余寄存器按启动约定初始化，并正确维护 tp。调度选中进程后，switch_to 先返回 ret_from_exception，再恢复异常现场，通过 sret 进入 U 模式应用入口。
+在内核执行期间 `sscratch` 为 0；返回用户态之前，将 PCB 指针写入 `sscratch`，以便下次从用户态陷入时找到内核栈。返回时恢复现场并执行 `sret`。硬件不会替软件自动压入所有通用寄存器，也不会自动完成本实验所需的栈切换。
 
-普通 ret 不改变特权级，所以不能继续仅把应用入口放在切换现场的 ra 中。初始两层现场均在内核栈：pt_regs=K−288，pt_switchto=K−400；用户栈另行分配。SPP=0 决定返回 U 模式，SPIE=1 使 sret 后 SIE 为1，但不代表已经配置好 STIE、定时器或异常入口。初始化和恢复须配套，避免重复调整 sp。
+### 6.3 系统调用链
 
-![新进程经两层初始现场从 switch_to 进入 U 模式](./docs/review/user-start.svg)
+```text
+用户 sys_* → invoke_syscall → ecall
+    → exception_handler_entry → interrupt_helper
+    → handle_syscall → syscall[] 对应服务
+    → 返回值写入保存的 a0 → 恢复现场 → sret
+```
 
-## 10. 任务 3 和任务 4 中，分别何时唤醒睡眠进程？
+用户通过 `a7` 传递编号，`a0～a4` 传递五个参数。内核从异常现场的 `regs[17]` 读取编号，检查范围与空表项，从 `regs[10]～regs[14]` 读取参数，并将返回值写回 `regs[10]`。
 
-代码定位：[sched.c](./kernel/sched/sched.c)（第 39 行，do_sleep；第 24 行，do_scheduler；第 53 行，do_unblock）、[time.c](./kernel/sched/time.c)（第 8、16、34 行，时间读取与 check_sleeping）、[irq.c](./kernel/irq/irq.c)（第 19 行，handle_irq_timer）。
+当前处理函数在服务调用前将保存的 `sepc` 加 4，避免返回后再次执行同一条 ecall；这个规则仅用于 ecall，不适用于所有中断或异常。非法编号或未注册调用返回 `-1`。
 
-**Review 回答：** 睡眠时记录唤醒截止时间，将进程设为 BLOCKED 并加入睡眠队列，再调度其他进程。沿已选方案，task 3 在 do_scheduler 中调用 check_sleeping，将到期者移出睡眠队列、设为 READY 并加入就绪队列尾部；全部普通进程睡眠时，pid0 需要继续触发检查。如果某个进程持续运行且不主动让出，就无法保证及时检查。Task 4 由周期性时钟中断提供进入内核的机会，先重设下一次定时器，再经调度器检查和调度。唤醒不等于立即运行，只有重新选中该进程，才恢复内核调用并最终返回用户态。
+已接通让出 CPU、屏幕操作、互斥锁、tick/时钟频率查询、睡眠和调度工作量反馈接口。
 
-时间到、被唤醒、实际运行是三个不同的时刻。当前 wakeup_time 注释用秒，记录与比较必须统一单位；若要至少等待指定时长，可用当前 tick + 秒数×time_base，避免整数秒取整造成提前到期。遍历时需安全移出节点，处理多个到期者，并保证状态与队列迁移一致。
+### 6.4 睡眠
 
-![任务3与任务4的睡眠检查来源，以及到期、就绪、运行的区别](./docs/review/sleep-wakeup.svg)
+`do_sleep()` 设置 `wakeup_time = get_timer() + sleep_time`，将进程加入睡眠队列并阻塞。`check_sleeping()` 在调度器中遍历睡眠队列，唤醒到期者；遍历前保存下一个节点，避免删除节点破坏遍历。
+
+当前时间以 `get_ticks() / time_base` 的整数秒表示，存在秒边界取整误差。验收通过不意味着已经实现严格“至少睡满指定秒数”的高精度计时；如需该语义，可进一步使用 tick 级截止时间。
+
+## 7. Task 4：时钟抢占
+
+初始化阶段设置第一次事件：
+
+```c
+bios_set_timer(get_ticks() + TIMER_INTERVAL);
+```
+
+定时器中断处理先安排下一次事件，再调用 `do_scheduler()`。先重设再切换，避免处理函数因切到其他进程而迟迟不能安排后续中断。
+
+调度流程为：
+
+1. 保存当前 PCB 指针，累计本段运行时间和虚拟运行时间。
+2. 检查并唤醒到期睡眠进程。
+3. 将仍为 RUNNING 的普通进程放回就绪队列。
+4. 就绪队列为空时选择 pid0，否则由 `pick_next()` 选出进程并出队。
+5. 设置新进程 RUNNING，记录本次运行起点。
+6. 新旧进程不同时调用 `switch_to()`；相同时继续执行。
+
+pid0 在主循环中开启中断源并执行 `wfi`，没有普通就绪进程时等待后续中断。当前 `enable_preempt()` 使用全 1 掩码设置 `sie`，不能把它描述成只设置 STIE；`sstatus.SIE` 与 `sie` 是不同层次的中断控制。
+
+当前间隔为 20000 ticks，对应秒数为 `20000 / time_base`。修改间隔影响抢占频率和开销，但不会自动保证终端动画均匀刷新。
+
+## 8. Task 5：基于反馈的加权调度
+
+### 8.1 反馈含义与测量
+
+五架小飞机在每步移动前上报 `sys_set_sche_workload(60 - i)`，表示本轮剩余步数。PCB 增加：
+
+| 字段 | 用途 |
+| --- | --- |
+| `workload`、`round_steps` | 上次反馈和本轮步数 |
+| `period_ticks`、`total_ticks` | 当前运行段起点和采样周期累计运行 tick |
+| `step_cost` | 平滑后的每步开销 |
+| `vruntime` | 加权虚拟运行时间 |
+| `sched_weight` | 当前权重 |
+
+在调度或上报反馈时调用 `account_running()`，按本进程实际运行段累计时间，不把它等待其他进程的整个墙钟时间计入。测量仍可能包含相关内核服务和刷新成本，不能把它当作纯用户计算指令耗时。
+
+首次上报建立采样周期。当反馈从 `1` 跳回大于 `1` 时，判断上一轮结束，计算：
+
+```text
+sample = max(1, total_ticks / round_steps)
+首次：step_cost = sample
+后续：step_cost = (3 × old_step_cost + sample) / 4
+```
+
+这种平滑降低单轮测量波动。反馈不下降等其他重置情况会重建采样计数；实现主要针对当前测试的递减及回绕模式，不声称支持任意业务进度协议。
+
+### 8.2 权重与选择规则
+
+从就绪进程中找最小非零 `step_cost` 作为 `base`：
+
+```text
+unit = max(base / 16, 1)
+有有效测量：weight = clamp(step_cost / unit, 1, 256)
+没有有效测量：weight = 16
+vruntime += elapsed × (1 << 20) / weight
+```
+
+`pick_next()` 每次选择 `vruntime` 最小的就绪进程。每步更耗时的进程获得较大权重，虚拟时间增长较慢，因而有更多运行机会；该方法调整长期 CPU 分配，而不是保证每一帧同时完成。整数取整、权重上限和显示开销都会影响精确比例。
+
+调度器没有读取应用源码中的 `CYCLE_PER_MOVE` 来预先分配权重。当前测试参数为：
+
+| 程序 | 起点 | 每步循环次数 | 绘制行坐标 |
+| --- | --- | --- | --- |
+| `fly1` | 0 | 10 | 5～7 |
+| `fly2` | 0 | 20 | 8～10 |
+| `fly3` | 0 | 30 | 11～13 |
+| `fly4` | 0 | 40 | 14～16 |
+| `fly5` | 0 | 50 | 17～19 |
+
+默认权重的进程仍参与同一调度器。大飞机 `fly` 不上报反馈，所以保持默认权重，但仍会被抢占，其 CPU 份额也会受到其他进程权重和就绪状态影响。
+
+## 9. 选择编译、打包和运行的程序
+
+这三个动作需要区分：Makefile 决定编译与打包列表；`init_pcb()` 决定从镜像中启动哪些应用。
+
+### 9.1 控制最终镜像内容
+
+当前 Makefile 支持直接覆盖 `SRC_USER`，尚未增加 `APPS` 变量。仅传入 `APPS=...` 不会改变当前规则。
+
+例如只打包五架小飞机，与当前内核运行名单一致：
+
+```bash
+make clean
+make image SRC_USER="test/test_project2/fly1.c test/test_project2/fly2.c test/test_project2/fly3.c test/test_project2/fly4.c test/test_project2/fly5.c"
+```
+
+后续运行时继续传相同列表：
+
+```bash
+make run SRC_USER="test/test_project2/fly1.c test/test_project2/fly2.c test/test_project2/fly3.c test/test_project2/fly4.c test/test_project2/fly5.c"
+```
+
+`make run` 和 `make debug` 都会制作镜像，不带覆盖参数就恢复默认全部应用列表。
+
+切换应用组合时先清理重编译：当前规则在执行应用链接配方时递增入口地址，混用旧 ELF 和新链接 ELF 可能造成地址重叠。修改头文件后也建议清理，因为 Makefile 没有完整的自动头文件依赖跟踪。本记录使用串行构建，不依赖并行规则的地址分配顺序。
+
+### 9.2 只控制启动名单
+
+当前 `init_pcb()` 使用名字白名单。切换到其他测试时，应同时修改或移除现有五架小飞机的筛选，不能只改镜像名单。
+
+例如只启动大飞机和两个打印程序，可将当前筛选替换为：
+
+```c
+if (strcmp(tasks[i].name, "fly") != 0 &&
+    strcmp(tasks[i].name, "print1") != 0 &&
+    strcmp(tasks[i].name, "print2") != 0) {
+    continue;
+}
+```
+
+表达的是“所有名字都不匹配才跳过”，必须使用 `&&`。如果误写成 `||`，任何程序都会至少与某个候选名字不同，导致所有应用被跳过。这是调试过程中发现并修正的一处选择逻辑问题。
+
+如果只想验证某个 ELF 能否生成，可执行 `make build/fly`；这不等于已经制作了包含它的新镜像。
+
+## 10. 可复现的 GDB 调试过程
+
+先确认镜像名单与内核筛选匹配。以下命令使用当前默认构建列表和五架小飞机启动名单。
+
+终端 A：
+
+```bash
+make debug
+```
+
+QEMU 的 `-s -S` 表示开启 1234 端口的 GDB 服务，并暂停 CPU。暂时没有系统输出是正常现象。
+
+终端 B：
+
+```bash
+make gdb
+```
+
+进入 GDB：
+
+```gdb
+set pagination off
+b main
+c
+b init_pcb
+c
+p tasknum
+set $i = 0
+while $i < tasknum
+    printf "index=%u name=%s entry=0x%lx\n", $i, tasks[$i].name, tasks[$i].app_entry_loc
+    set $i = $i + 1
+end
+```
+
+在 `init_pcb()` 返回后检查 PCB 和就绪队列：
+
+```gdb
+finish
+p ready_queue
+p pcb[1]
+p/x $tp
+p *(pcb_t *)$tp
+```
+
+`pcb[1]` 仅是默认全部应用打包时 `fly1` 的例子，应根据刚打印的任务表选择下标。内核初始化完成后的稳定位置可以将 `$tp` 解释为 PCB 指针；用户态的 `$tp` 不保证是内核 PCB。
+
+跟踪调度与切换：
+
+```gdb
+b do_scheduler
+c
+p ((pcb_t *)$tp)->pid
+b *switch_to
+c
+p ((pcb_t *)$a0)->pid
+p ((pcb_t *)$a1)->pid
+info registers pc sp ra tp a0 a1
+x/12i $pc
+si
+```
+
+在 `switch_to` 第一条指令处，`a0/a1` 分别是旧/新 PCB。跨进程切换使用指令单步更容易观察；`finish` 可能要等旧进程重新被调度才完成。
+
+调试应用时加载对应 ELF 的符号：
+
+```gdb
+add-symbol-file build/fly1
+b fly1.c:main
+c
+```
+
+应在应用进入目标位置前设置断点；错过首次 `main()` 后，可重启或在循环中设断点。应用 ELF 已按运行地址链接，符号与正在执行的镜像必须来自同一次构建。
+
+异常定位：
+
+```gdb
+b handle_other
+c
+p/x scause
+p/x stval
+p/x regs->sepc
+p/x regs->sstatus
+x/8i regs->sepc
+bt
+```
+
+常用断点还包括 `handle_syscall`、`handle_irq_timer`、`do_sleep`、`check_sleeping`、`do_block`、`do_unblock`。按问题启用，不必一次设置全部高频断点。
+
+修改代码后退出 GDB 和旧 QEMU，再重新 `make debug`、`make gdb`。终端版 QEMU 可以按 `Ctrl+A` 后按 `X` 退出。若课程 U-Boot 停在命令提示符，可按课程启动方式执行 `loadbootd`；若 GDB 正在暂停 CPU，应先继续执行，避免把暂停误认为启动失败。
+
+## 11. 调试问题与实验观察
+
+### 11.1 程序筛选后没有任何应用运行
+
+原因是将多个“不等于”条件用 `||` 连接，导致每次都执行 `continue`。修正为 `&&` 后，只有不在白名单中的程序被跳过。排查时在 `init_pcb()` 查看任务表及 READY 队列，比只看终端画面更直接。
+
+### 11.2 任务 ID 与程序名称对应不明确
+
+任务表下标取决于打包顺序，PID 又由内核分配。解决方式是按名字筛选，并用 GDB 打印 `tasks[i].name`，不依赖固定编号。
+
+### 11.3 大飞机出现顿挫
+
+实验中观察到大飞机移动不连续。代码分析得到三个相关因素，但没有记录各因素的独立耗时测量，不能断言全部顿挫都来自调度算法：
+
+1. 不上报反馈只表示默认权重，不表示不被抢占或独占 CPU。
+2. 大飞机占用行 5～11，与小飞机的部分绘制区域重叠；混跑时可能互相擦除。
+3. 大飞机每步分七次 `printf`，每次输出路径会刷新屏幕；串口刷新不是原子整帧显示，行与行之间可能切换进程。
+
+因此将“只运行大飞机”“运行大飞机和打印程序”“仅运行五架小飞机”分组观察，才有助于分离显示覆盖和调度竞争。当前工作区选择了五架小飞机，避免大小飞机重叠绘制。没有将主观流畅度换算成未经测量的性能指标。
+
+### 11.4 镜像生成与运行名单不一致
+
+只改 `main.c` 不会减少镜像中的应用；只改 `SRC_USER` 也不会自动调整内核白名单。调试前同时检查两端配置。重新构建镜像后，还必须重新启动 QEMU，运行中的内存不会自动替换为新代码。
+
+## 12. 验证范围与验收记录
+
+最终验收已通过。下表记录各功能对应的检查方法，便于后续复现；不将这次文档整理描述成重新跑完所有测试。
+
+| 检查范围 | 测试或观察方式 | 关注点 |
+| --- | --- | --- |
+| 引导与加载 | 镜像生成输出、启动、任务表断点 | 数量、名称、入口、内核和应用区域一致 |
+| 多进程切换 | `print1`、`print2`、`fly` 分组 | 多个进程持续推进，恢复后不从入口重启 |
+| 互斥与阻塞 | `lock1`、`lock2` | 同 key 互斥、等待者阻塞、释放后继续 |
+| 系统调用 | `handle_syscall` 与用户代码断点 | a7 编号、参数、返回值、sepc 前进 |
+| 睡眠与计时 | `sleep`、`timer` | 睡眠者阻塞，其他进程运行，到期重新就绪 |
+| 抢占 | 不主动 yield 的小飞机 | 时钟中断持续发生，多个进程推进 |
+| 反馈调度 | `fly1`～`fly5` | 反馈回绕、step_cost 更新、权重和 vruntime 变化 |
+| 异常诊断 | `handle_other` | 保存的 sepc、scause、stval 可定位问题 |
+
+已有历史启动日志可作为曾经进入引导和内核初始化的旁证，但日志没有与当前完整源码快照绑定，且包含身份相关输出，因此本文不复制原始日志，也不用它单独证明所有最终功能。
+
+## 13. Review 要点与实现边界
+
+1. **为什么切换只保存部分寄存器？** `switch_to` 经正常调用进入，保存调用约定要求的被调用者寄存器及返回、栈信息；异步异常则需要完整整数寄存器现场。
+2. **新进程怎样首次运行？** 构造切换现场和异常现场，经 `switch_to → ret_from_exception → sret` 进入用户入口。
+3. **PCB 与栈是什么关系？** PCB 保存栈指针和调度元数据，实际寄存器现场在独立栈中，不在 PCB 中保存整份栈。
+4. **最终调度器如何选进程？** 运行者出队，调度时按状态回队，选择最小 vruntime；不是简单取队首轮转。
+5. **阻塞和唤醒是否直接转移 CPU 或锁？** 阻塞触发调度；唤醒只恢复 READY。当前互斥锁唤醒后要重新竞争。
+6. **系统调用如何传参？** a7 为编号，a0～a4 为参数，异常现场中的 a0 接收返回值。
+7. **中断相关寄存器有什么分工？** stvec 定入口，sie 控制来源，sstatus 控制状态和返回特权级，sepc/scause/stval 描述现场。
+8. **用户态陷入怎样找到内核栈？** 通过 sscratch 中的 PCB 指针与 tp 交换，再读取 PCB 的 kernel_sp。
+9. **睡眠何时恢复？** 调度器检查到期并唤醒，之后还需再次被选中；到期、READY、实际运行是三个时刻。
+10. **CPU 公平是否等于进度一致？** 不等于。每步成本不同，需要反馈权重调整；长期份额也不保证逐帧同步。
+
+本实现面向课程单核实验场景。虽然包含原子自旋锁，但不据此声称调度队列和互斥锁完整支持 SMP。当前互斥锁索引边界、持有者校验，返回型系统调用适配，以及进程正常退出等通用内核能力仍有扩展空间。用户启动代码在 `main()` 返回后尚未接入完整退出系统调用，现有测试主要使用持续运行的循环。
+
+最终版本完成了从磁盘镜像到用户进程、从异常入口到调度返回的整体路径，并通过本次实验验收。后续优化可围绕 tick 级睡眠、稳定的应用链接地址分配、整帧显示与更系统的调度测量展开。
