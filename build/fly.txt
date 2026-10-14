@@ -34,7 +34,7 @@ Disassembly of section .text:
     52050034:	ec06                	sd	ra,24(sp)
     52050036:	e822                	sd	s0,16(sp)
     52050038:	1000                	addi	s0,sp,32
-    5205003a:	4795                	li	a5,5
+    5205003a:	47ed                	li	a5,27
     5205003c:	fef42423          	sw	a5,-24(s0)
     52050040:	fe042623          	sw	zero,-20(s0)
     52050044:	a235                	j	52050170 <main+0x13e>

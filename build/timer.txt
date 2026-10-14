@@ -34,7 +34,7 @@ Disassembly of section .text:
     520b0034:	ec06                	sd	ra,24(sp)
     520b0036:	e822                	sd	s0,16(sp)
     520b0038:	1000                	addi	s0,sp,32
-    520b003a:	4795                	li	a5,5
+    520b003a:	47e5                	li	a5,25
     520b003c:	fef42623          	sw	a5,-20(s0)
     520b0040:	509000ef          	jal	520b0d48 <sys_get_timebase>
     520b0044:	87aa                	mv	a5,a0
