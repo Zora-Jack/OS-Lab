@@ -22,6 +22,16 @@ typedef enum {
     MUTEX_RELEASE,
     WRITE,
     REFLUSH,
+    CLEAR,
+    EXEC,
+    EXIT,
+    KILL,
+    WAITPID,
+    PS,
+    GETPID,
+    BARRIER_INIT,
+    BARRIER_WAIT,
+    BARRIER_DESTROY,
     NUM_ENTRIES
 } jmptab_idx_t;
 
