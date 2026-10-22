@@ -21,6 +21,7 @@ void sys_set_sche_workload(int workload);
 /* TODO: [P3 task1] ps, getchar */
 void sys_ps(void);
 int  sys_getchar(void);
+void sys_clear(void);
 
 /* TODO: [P3 task1] exec, exit, kill waitpid */
 #ifdef S_CORE

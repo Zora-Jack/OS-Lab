@@ -98,6 +98,26 @@
   },
   {
     "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/arch/riscv/kernel/smp.S",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./arch/riscv/include",
+      "-Iinclude",
+      "-Idrivers",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/arch/riscv/kernel/smp.S"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
     "file": "/home/stu/OSLab-RISC-V/Project/Project1/arch/riscv/kernel/trap.S",
     "arguments": [
       "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
@@ -278,6 +298,26 @@
   },
   {
     "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/kernel/smp/smp.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./arch/riscv/include",
+      "-Iinclude",
+      "-Idrivers",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/kernel/smp/smp.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
     "file": "/home/stu/OSLab-RISC-V/Project/Project1/kernel/syscall/syscall.c",
     "arguments": [
       "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
@@ -334,6 +374,24 @@
       "-Idrivers",
       "-c",
       "/home/stu/OSLab-RISC-V/Project/Project1/libs/string.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/shell.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/shell.c"
     ]
   },
   {
@@ -554,6 +612,312 @@
   },
   {
     "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/add.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/add.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/affinity.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/affinity.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/barrier.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/barrier.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/condition.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/condition.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/consumer.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/consumer.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/mbox_client.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/mbox_client.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/mbox_server.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/mbox_server.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/multicore.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/multicore.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/producer.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/producer.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/ready_to_exit.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/ready_to_exit.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/test_affinity.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/test_affinity.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/test_barrier.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/test_barrier.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/wait_locks.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/wait_locks.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/waitpid.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/waitpid.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/atoi.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/atoi.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/itoa.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/itoa.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/mailbox.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/mailbox.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
     "file": "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/printf.c",
     "arguments": [
       "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
@@ -568,6 +932,24 @@
       "-I./tiny_libc/include",
       "-c",
       "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/printf.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/rand.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/tiny_libc/rand.c"
     ]
   },
   {

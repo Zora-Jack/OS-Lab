@@ -1,12 +1,25 @@
-#include <os/list.h>
-#include <os/lock.h>
+#include <common.h>
+#include <asm.h>
+#include <asm/unistd.h>
+#include <os/loader.h>
+#include <os/irq.h>
 #include <os/sched.h>
-#include <os/time.h>
+#include <os/lock.h>
+#include <os/kernel.h>
+#include <os/task.h>
+#include <os/string.h>
 #include <os/mm.h>
+#include <os/time.h>
+#include <sys/syscall.h>
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
+#include <type.h>
+#include <csr.h>
+
 #define VRUNTIME_SCALE (1ULL << 20)
+#define EXEC_MAX_ARGC       16
+#define EXEC_ARG_AREA_SIZE  1024
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
@@ -91,6 +104,133 @@ static pcb_t *pick_next(void)
         min_vruntime = next->vruntime;
     }
     return next;
+}
+
+static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_bytes[EXEC_MAX_ARGC]){
+    //名字不存在
+    if (name==NULL){
+        return 0;
+    }    
+    //变量数量越界或不存在传入变量
+    if (argc<1 || argc > EXEC_MAX_ARGC ||argv==NULL){
+        return 0;
+    }
+    
+    size_t used = (argc+1)*sizeof(char*)+15;
+    
+    
+    for (int i=0;i<argc;i++){
+        size_t len=0;
+        if (argv[i] == NULL) {
+            return 0;
+        }
+        while(argv[i][len]!='\0'){
+            len++;
+        }
+        used+=len+1;
+        arg_bytes[i]=len; 
+    }       
+    //传入变量大小超过推荐内存大小
+    if (used>EXEC_ARG_AREA_SIZE){
+        return 0;
+    }
+    return 1;
+}
+
+static void init_pcb_stack(
+    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
+    pcb_t *pcb,int argc, char **argv_base)
+{
+    regs_context_t *pt_regs =
+        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
+    
+    memset(pt_regs,0,sizeof(*pt_regs));
+    pt_regs->regs[2]=user_stack;
+    pt_regs->regs[10]=argc;
+    pt_regs->regs[11]=(reg_t)argv_base;
+    pt_regs->sepc=entry_point;
+    pt_regs->sstatus=SR_SPIE;
+
+    switchto_context_t *pt_switchto =
+        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
+    memset(pt_switchto,0,sizeof(*pt_switchto));
+    pt_switchto->regs[0] = (reg_t)ret_from_exception;
+    pt_switchto->regs[1] = (ptr_t)pt_switchto;
+    pcb->kernel_sp = (ptr_t)pt_switchto;
+    pcb->user_sp = user_stack;
+
+}
+
+static pid_t init_pcb(char *name, int argc, char *argv[])
+{
+    size_t arg_bytes[EXEC_MAX_ARGC];
+    if(!check_exec_args(name,argc,argv,arg_bytes)){
+        return 0;
+    }
+
+    int slot=-1;
+    pcb_t *new_pcb;
+    for (int i=0;i<tasknum;i++){
+        //寻找同名的程序
+        if(strcmp(tasks[i].name,name)!=0){
+            continue;
+        }
+
+        //寻找空闲的pcb槽位
+        for (int j=0;j<NUM_MAX_TASK;j++){
+            if (pcb[j].pid==0){
+                pcb[j].pid=process_id++;
+                slot=j;
+                break;
+            }
+        }
+
+        if (slot==-1){
+            bios_putstr("Failed to create process.\n\r");
+            return 0;
+        }
+        //加载程序
+        ptr_t entry_point=load_task_img(tasks[i].name);
+        if (entry_point == 0) {
+            bios_putstr("Failed to load application.\n\r");
+            continue;
+        }
+ 
+        new_pcb=&pcb[slot];
+        new_pcb->kernel_stack_base = allocKernelPage(1);
+        new_pcb->user_stack_base = allocUserPage(1);
+        ptr_t kernel_stack_top = new_pcb->kernel_stack_base + PAGE_SIZE;
+        ptr_t user_sp = new_pcb->user_stack_base + PAGE_SIZE;
+        user_sp -= (argc+1)*sizeof(char*);
+        char **argv_base = (char **)user_sp;
+        argv_base[argc]=NULL;
+        for (int i=0;i<argc;i++){
+            size_t bytes = arg_bytes[i]+1;
+            user_sp -= bytes;
+            memcpy((uint8_t *)user_sp,(const uint8_t*)argv[i],bytes);
+            argv_base[i] = (char *)user_sp;
+        }
+        user_sp = ROUNDDOWN(user_sp,16);
+        new_pcb->cursor_x = 0;
+        new_pcb->cursor_y = 0;
+        new_pcb->wakeup_time = 0;
+        new_pcb->workload = -1;
+        new_pcb->round_steps = 0;
+        new_pcb->total_ticks = 0;
+        new_pcb->period_ticks = 0;
+        new_pcb->step_cost = 0;
+        new_pcb->vruntime = 0;
+        new_pcb->sched_weight = 16;
+        list_init(&new_pcb->wait_list);
+        init_pcb_stack(kernel_stack_top,user_sp,entry_point,new_pcb,argc,argv_base);
+        new_pcb->status = TASK_READY;
+        list_add_tail(&new_pcb->list, &ready_queue);
+    }
+    if(slot==-1){
+        return 0;
+    }
+    return new_pcb->pid;
+
 }
 
 void do_scheduler(void)
@@ -195,4 +335,35 @@ long do_set_sche_workload(int workload)
     }
     task->workload=workload;
     return 0;
+}
+
+void do_process_show(void){
+    printk("PID   STATUS\n");
+    printk("%d   %d\n",0,TASK_READY);
+    for (int i=0;i<NUM_MAX_TASK;i++){
+        if (pcb[i].pid<=0){
+            continue;
+        }
+        if (pcb[i].status==TASK_EXITED){
+            continue;
+        }
+        printk("%d   %d\n",pcb[i].pid,pcb[i].status);
+    }
+}
+
+int do_kill(pid_t pid){
+
+}
+int do_waitpid(pid_t pid){
+
+}
+pid_t do_exec(char *name, int argc, char *argv[]){
+    return init_pcb(name,argc,argv);
+}
+
+void do_exit(void){
+
+}
+pid_t do_getpid(){
+    return current_running->pid;
 }

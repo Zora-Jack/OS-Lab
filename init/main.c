@@ -93,38 +93,6 @@ static int init_task_info(const task_info_t *boot_tasks,
 }
 
 /************************************************************/
-static void init_pcb_stack(
-    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
-    pcb_t *pcb)
-{
-     /* TODO: [p2-task3] initialization of registers on kernel stack
-      * HINT: sp, ra, sepc, sstatus
-      * NOTE: To run the task in user mode, you should set corresponding bits
-      *     of sstatus(SPP, SPIE, etc.).
-      */
-    regs_context_t *pt_regs =
-        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
-    
-    memset(pt_regs,0,sizeof(*pt_regs));
-    pt_regs->regs[2]=user_stack;
-    pt_regs->sepc=entry_point;
-    pt_regs->sstatus=SR_SPIE;
-
-
-
-    /* TODO: [p2-task1] set sp to simulate just returning from switch_to
-     * NOTE: you should prepare a stack, and push some values to
-     * simulate a callee-saved context.
-     */
-    switchto_context_t *pt_switchto =
-        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
-    memset(pt_switchto,0,sizeof(*pt_switchto));
-    pt_switchto -> regs[0] = (reg_t)ret_from_exception;
-    pt_switchto->regs[1] = (ptr_t)pt_switchto;
-    pcb->kernel_sp = (ptr_t)pt_switchto;
-    pcb->user_sp = user_stack;
-
-}
 
 static void init_pcb(void)
 {
@@ -133,51 +101,10 @@ static void init_pcb(void)
     pid0_pcb.kernel_sp = INIT_KERNEL_STACK;
     pid0_pcb.user_sp = INIT_USER_STACK;
     pid0_pcb.status=TASK_RUNNING;
-    for (int i=0;i<tasknum;i++){
-        /*
-        if(strcmp(tasks[i].name,"fly")!=0&&
-           strcmp(tasks[i].name,"lock1")!=0&&
-           strcmp(tasks[i].name,"lock2")!=0&&
-           strcmp(tasks[i].name,"print1")!=0&&
-           strcmp(tasks[i].name,"print2")!=0&&
-           strcmp(tasks[i].name,"sleep")!=0&&
-           strcmp(tasks[i].name,"timer")!=0){
-            continue;
-        }
-       */
-        if(strcmp(tasks[i].name,"fly1")!=0&&
-           strcmp(tasks[i].name,"fly2")!=0&&
-           strcmp(tasks[i].name,"fly3")!=0&&
-           strcmp(tasks[i].name,"fly4")!=0&&
-           strcmp(tasks[i].name,"fly5")!=0){
-            continue;
-        }
-        ptr_t entry_point=load_task_img(tasks[i].name);
-        if (entry_point == 0) {
-            bios_putstr("Failed to load application.\n\r");
-            continue;
-        }
-        pcb[i].pid = i+1;
-        ptr_t kernel_sp = allocKernelPage(1)+PAGE_SIZE;
-        ptr_t user_sp = allocUserPage(1)+PAGE_SIZE;
-        pcb[i].status = TASK_READY;
-        pcb[i].cursor_x = 0;
-        pcb[i].cursor_y = 0;
-        pcb[i].wakeup_time = 0;
-        pcb[i].workload = -1;
-        pcb[i].round_steps = 0;
-        pcb[i].total_ticks = 0;
-        pcb[i].period_ticks = 0;
-        pcb[i].step_cost = 0;
-        pcb[i].vruntime = 0;
-        pcb[i].sched_weight = 16;
-        list_add_tail(&pcb[i].list, &ready_queue);
-        init_pcb_stack(kernel_sp,user_sp,entry_point,&pcb[i]);
-    }
-    
-
-    /* TODO: [p2-task1] remember to initialize 'current_running' */
+    list_init(&pid0_pcb.wait_list);
     current_running = &pid0_pcb;
+    char *argv[]={"shell",NULL};
+    do_exec("shell",1,argv);
 
 }
 
@@ -200,6 +127,14 @@ static void init_syscall(void)
     syscall[SYSCALL_LOCK_ACQ] = (long(*)())do_mutex_lock_acquire;
     syscall[SYSCALL_LOCK_RELEASE] = (long(*)())do_mutex_lock_release;
     syscall[SYSCALL_SET_SCHE_WORKLOAD] = (long(*)())do_set_sche_workload;
+    syscall[SYSCALL_READCH] = (long(*)())bios_getchar;
+    syscall[SYSCALL_PS] = (long(*)())do_process_show;
+    syscall[SYSCALL_EXEC] = (long(*)())do_exec;
+    syscall[SYSCALL_EXIT] = (long(*)())do_exit;
+    syscall[SYSCALL_KILL] = (long(*)())do_kill;
+    syscall[SYSCALL_WAITPID] = (long(*)())do_waitpid;
+    syscall[SYSCALL_GETPID] = (long(*)())do_getpid;
+    syscall[SYSCALL_CLEAR] = (long(*)())screen_clear;
 }
 /************************************************************/
 
