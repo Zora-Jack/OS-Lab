@@ -4,6 +4,7 @@
 #include <atomic.h>
 
 mutex_lock_t mlocks[LOCK_NUM];
+barrier_t barriers[BARRIER_NUM];
 static int mutex_count;
 
 void init_locks(void)
@@ -100,4 +101,84 @@ void release_process_locks(pid_t pid){
             release_mutex(&mlocks[i]);
         }
     }
+}
+
+void init_barriers(void){
+    for (int i=0;i<BARRIER_NUM;i++){
+        list_init(&barriers[i].block_queue);
+        barriers[i].key=0;
+        barriers[i].used=0;
+    }
+}
+int do_barrier_init(int key, int goal){
+    if (goal<=0){
+        return -1;
+    }
+    int free_slot=-1;
+    for (int i=0;i<BARRIER_NUM;i++){
+        if (!barriers[i].used) {
+            if (free_slot == -1) {
+                free_slot = i;
+            }
+            continue;
+        }
+        if (barriers[i].key==key){
+            if (barriers[i].goal!=goal){
+                return -1;
+            }
+            return i;
+        }
+    }
+
+    if (free_slot == -1) {
+        return -1;
+    }
+
+    barriers[free_slot].used=1;
+    barriers[free_slot].key=key;
+    barriers[free_slot].goal=goal;
+    barriers[free_slot].arrive = 0;
+    barriers[free_slot].generations = 0;
+    list_init(&barriers[free_slot].block_queue);
+    return free_slot;
+}
+
+void do_barrier_wait(int bar_idx){
+    if (bar_idx < 0 || bar_idx >= BARRIER_NUM) {
+        return;
+    }
+
+    barrier_t *barrier = &barriers[bar_idx];
+    if (!barrier->used) {
+        return;
+    }
+    barrier->arrive+=1;
+    if (barrier->arrive==barrier->goal){
+        barrier->arrive=0;
+        barrier->generations+=1;
+        while (!list_empty(&barrier->block_queue)){
+            do_unblock(barrier->block_queue.next);
+        }
+    }
+    else{
+        do_block(&current_running->list, &barrier->block_queue);
+    }
+}
+void do_barrier_destroy(int bar_idx){
+    if (bar_idx < 0 || bar_idx >= BARRIER_NUM) {
+        return;
+    }
+
+    barrier_t *barrier = &barriers[bar_idx];
+    if (!barrier->used) {
+        return;
+    }
+    while (!list_empty(&barrier->block_queue)){
+            do_unblock(barrier->block_queue.next);
+    }
+    barrier->arrive=0;
+    barrier->goal=0;
+    barrier->generations=0;
+    barrier->key=0;
+    barrier->used=0;
 }

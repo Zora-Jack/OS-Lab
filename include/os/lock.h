@@ -66,6 +66,12 @@ void release_process_locks(pid_t pid);
 typedef struct barrier
 {
     // TODO [P3-TASK2 barrier]
+    int generations;
+    int used;
+    int key;
+    int arrive;
+    int goal;
+    list_head block_queue;
 } barrier_t;
 
 #define BARRIER_NUM 16
