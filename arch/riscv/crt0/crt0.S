@@ -19,12 +19,7 @@ ENTRY(_start)
     /* TODO: [p1-task3] enter main function */
     bss_zero_over:
      call main
-
-
-    /* TODO: [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
-    ld ra,0(sp)
-    addi sp,sp,16
-    ret
+     call sys_exit
     /************************************************************/
     /* TODO: [P3] call sys_exit */
     /************************************************************/

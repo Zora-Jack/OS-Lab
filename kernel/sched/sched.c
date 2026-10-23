@@ -136,7 +136,30 @@ static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_byt
     }
     return 1;
 }
+static void reap_exited_processes(void){
+    for (int i=0;i<NUM_MAX_TASK;i++){
+        pcb_t *target = &pcb[i];
+        //空闲槽位不回收
+        if (target->pid==0){
+            continue;
+        }
+        //未退出的不回收
+        if (target->status!=TASK_EXITED){
+            continue;
+        }
+        if(current_running==target){
+            continue;
+        }
 
+        freeKernelPage(target->kernel_stack_base);
+        freeUserPage(target->user_stack_base);
+
+        memset(target,0,sizeof(pcb_t));
+        target->status=TASK_EXITED;
+        list_init(&target->list);
+        list_init(&target->wait_list);
+    }
+}
 static void init_pcb_stack(
     ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
     pcb_t *pcb,int argc, char **argv_base)
@@ -167,6 +190,7 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
     if(!check_exec_args(name,argc,argv,arg_bytes)){
         return 0;
     }
+    reap_exited_processes();
 
     int slot=-1;
     pcb_t *new_pcb;
@@ -179,7 +203,6 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         //寻找空闲的pcb槽位
         for (int j=0;j<NUM_MAX_TASK;j++){
             if (pcb[j].pid==0){
-                pcb[j].pid=process_id++;
                 slot=j;
                 break;
             }
@@ -193,9 +216,10 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         ptr_t entry_point=load_task_img(tasks[i].name);
         if (entry_point == 0) {
             bios_putstr("Failed to load application.\n\r");
-            continue;
+            return 0;
         }
- 
+        pcb[slot].pid=process_id++;
+
         new_pcb=&pcb[slot];
         new_pcb->kernel_stack_base = allocKernelPage(1);
         new_pcb->user_stack_base = allocUserPage(1);
@@ -225,17 +249,36 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         init_pcb_stack(kernel_stack_top,user_sp,entry_point,new_pcb,argc,argv_base);
         new_pcb->status = TASK_READY;
         list_add_tail(&new_pcb->list, &ready_queue);
+        return new_pcb->pid;
     }
     if(slot==-1){
         return 0;
     }
-    return new_pcb->pid;
+    return 0;
 
 }
 
+static void terminate_process(pcb_t *target){
+    if (target->status == TASK_READY ||
+        target->status == TASK_BLOCKED){
+            list_del(&target->list);
+    }
+    
+    target->status=TASK_EXITED;
+    
+    release_process_locks(target->pid);
+
+    while (!list_empty(&target->wait_list))
+    {
+        do_unblock(target->wait_list.next);
+    }
+    
+    
+}
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
+    reap_exited_processes();
     pcb_t *prev=current_running;
     pcb_t *next;
     uint64_t now=get_ticks();
@@ -352,17 +395,54 @@ void do_process_show(void){
 }
 
 int do_kill(pid_t pid){
+    if (pid<=0){
+        return 0;
+    }
+    pcb_t *target=NULL;
+    for (int i=0;i<NUM_MAX_TASK;i++){
+        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+            target = &pcb[i];
+            break;
+        }
+    }
+    if (target==NULL){
+        return 0;
+    }
+    int kill_self = (target==current_running);
+    terminate_process(target);
+    if (kill_self){
+        do_scheduler();
+        assert(0);
+    }
+    return 1;
 
 }
 int do_waitpid(pid_t pid){
+    if (pid<=0 || pid==current_running->pid){
+        return 0;
+    }
+    pcb_t *target=NULL;
+    for (int i=0;i<NUM_MAX_TASK;i++){
+        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+            target = &pcb[i];
+            break;
+        }
+    }
+    if (target==NULL){
+        return 0;
+    }
+    do_block(&current_running->list,&target->wait_list);
 
+    return pid;
 }
 pid_t do_exec(char *name, int argc, char *argv[]){
     return init_pcb(name,argc,argv);
 }
 
 void do_exit(void){
-
+    terminate_process(current_running);
+    do_scheduler();
+    assert(0);
 }
 pid_t do_getpid(){
     return current_running->pid;

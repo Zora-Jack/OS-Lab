@@ -14,6 +14,7 @@ void init_locks(void)
         spin_lock_init(&mlocks[i].lock);
         list_init(&mlocks[i].block_queue);
         mlocks[i].key=0;
+        mlocks[i].owner_pid=0;
     }
 }
 
@@ -67,15 +68,36 @@ void do_mutex_lock_acquire(int mlock_idx)
     mutex_lock_t *mutex = &mlocks[mlock_idx];
     while (!spin_lock_try_acquire(&mutex->lock)){
         do_block(&current_running->list,&mutex->block_queue);
+        
     }
+    mutex->owner_pid= current_running->pid;
 }
 
+static void release_mutex(mutex_lock_t *mutex){
+    mutex->owner_pid=0;
+    spin_lock_release(&mutex->lock);
+
+    if (!list_empty(&mutex->block_queue)){
+        do_unblock(mutex->block_queue.next);
+    }
+}
 void do_mutex_lock_release(int mlock_idx)
 {
     /* TODO: [p2-task2] release mutex lock */
     mutex_lock_t *mutex=&mlocks[mlock_idx];
-    spin_lock_release(&mutex->lock);
-    if (!list_empty(&mutex->block_queue)){
-        do_unblock(mutex->block_queue.next);
+    if (mutex->owner_pid!=current_running->pid){
+        return;
+    }
+
+    release_mutex(mutex);
+}
+void release_process_locks(pid_t pid){
+    if (pid<=0){
+        return;
+    }
+    for(int i=0;i<mutex_count;i++){
+        if (mlocks[i].owner_pid==pid){
+            release_mutex(&mlocks[i]);
+        }
     }
 }

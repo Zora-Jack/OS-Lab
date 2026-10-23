@@ -33,14 +33,149 @@
 
 #define SHELL_BEGIN 20
 #define MAX_BUFFER 256
+#define MAX_TOKENS 20
+#define EXEC_MAX_ARGC 16
 
-static void handle_ps(void){
+typedef void(*command_handler_t)(int token_count,char *tokens[]);
+
+typedef struct{
+    const char *name;
+    command_handler_t handler;
+}command_t;
+
+static void handle_ps(int token_count, char *tokens[]);
+static void handle_clear(int token_count, char *tokens[]);
+static void handle_exec(int token_count, char *tokens[]);
+static void handle_kill(int token_count, char *tokens[]);
+
+static const command_t commands[] = {
+    {"ps",    handle_ps},
+    {"clear", handle_clear},
+    {"exec",  handle_exec},
+    {"kill",  handle_kill},
+};
+
+#define COMMAND_COUNT (sizeof(commands)/sizeof(commands[0]))
+
+static void handle_command(char *line)
+{
+    char *tokens[MAX_TOKENS];
+    int token_count = 0;
+    int pos = 0;
+
+    /* 分词，填写 tokens 和 token_count。 */
+    while (line[pos]!='\0'){
+        while (line[pos]==' '){
+            pos++;
+        }
+        if (line[pos]=='\0')
+        {
+            break;
+        }
+        if (token_count>=MAX_TOKENS){
+            printf("Too many tokens\n");
+            return;
+        }
+        tokens[token_count++] = &line[pos];
+
+        while(line[pos]!='\0' && line[pos]!=' '){
+            pos++;
+        }
+
+        if(line[pos]!='\0'){
+            line[pos]='\0';
+            pos++;
+        }
+    }
+    if (token_count==0){
+        return;
+    }
+    
+    for (size_t i = 0; i < COMMAND_COUNT; i++) {
+        if (strcmp(tokens[0], commands[i].name) == 0) {
+            commands[i].handler(token_count, tokens);
+            return;
+        }
+    }
+
+    printf("Unknown command\n");
+}
+
+static void handle_ps(int token_count,char *tokens[]){
+    (void)tokens;
+    if (token_count !=1){
+        printf("Usage:ps\n");
+        return;
+    }
     sys_ps();
 }
-static void handle_clear(void){
+
+static void handle_clear(int token_count, char *tokens[])
+{
+    (void)tokens;
+
+    if (token_count != 1) {
+        printf("Usage: clear\n");
+        return;
+    }
+
     sys_clear();
-    sys_move_cursor(0,SHELL_BEGIN);
+    sys_move_cursor(0, SHELL_BEGIN);
     printf("------------------- COMMAND -------------------\n");
+}
+
+static void handle_exec(int token_count, char *tokens[])
+{
+    int background = 0;
+
+    /* 末尾独立的 & 表示后台运行。 */
+    if (token_count > 1 &&
+        strcmp(tokens[token_count - 1], "&") == 0) {
+        background = 1;
+        token_count--;
+    }
+
+    if (token_count < 2) {
+        printf("Usage: exec <name> [args...] [&]\n");
+        return;
+    }
+
+    /* 跳过 shell 命令名 "exec"，保留程序名。 */
+    int argc = token_count - 1;
+    char **argv = &tokens[1];
+
+    if (argc > EXEC_MAX_ARGC) {
+        printf("Too many arguments\n");
+        return;
+    }
+
+    pid_t pid = sys_exec(argv[0], argc, argv);
+
+    if (pid == 0) {
+        printf("Failed to start task: %s\n", argv[0]);
+        return;
+    }
+
+    if (!background) {
+        sys_waitpid(pid);
+    }
+}
+
+static void handle_kill(int token_count, char *tokens[]){
+    if (token_count != 2) {
+        printf("Usage: kill <pid>\n");
+        return;
+    }
+    pid_t pid = atoi(tokens[1]);
+
+    if (pid <= 0) {
+        printf("Invalid PID\n");
+        return;
+    }
+
+    if (sys_kill(pid) == 0) {
+        printf("No such process: %d\n", pid);
+    }
 }
 
 int main(void)
@@ -84,17 +219,7 @@ int main(void)
         // note: backspace maybe 8('\b') or 127(delete)
 
         // TODO [P3-task1]: ps, exec, kill, clear    
-        if (len>0){
-            if (strcmp(buffer,"ps")==0){
-                handle_ps();
-            }
-            else if (strcmp(buffer,"clear")==0){
-                handle_clear();
-            }
-            else{
-                printf("Unknown command\n");
-            }
-        }
+        handle_command(buffer);
         /************************************************************/
         /* Do not touch this comment. Reserved for future projects. */
         /************************************************************/   
