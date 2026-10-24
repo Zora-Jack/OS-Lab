@@ -84,6 +84,9 @@ void do_barrier_destroy(int bar_idx);
 typedef struct condition
 {
     // TODO [P3-TASK2 condition]
+    int used;
+    int key;
+    list_head block_queue;
 } condition_t;
 
 #define CONDITION_NUM 16
@@ -98,6 +101,11 @@ void do_condition_destroy(int cond_idx);
 typedef struct semaphore
 {
     // TODO [P3-TASK2 semaphore]
+    int used;
+    int key;
+    int value;
+    uint64_t generation;
+    list_head block_queue;
 } semaphore_t;
 
 #define SEMAPHORE_NUM 16
@@ -105,18 +113,33 @@ typedef struct semaphore
 void init_semaphores(void);
 int do_semaphore_init(int key, int init);
 void do_semaphore_up(int sema_idx);
-void do_semaphore_down(int sema_idx);
+int do_semaphore_down(int sema_idx);
 void do_semaphore_destroy(int sema_idx);
-
 #define MAX_MBOX_LENGTH (64)
+#define MAX_NAME_LEN (32)
 
 typedef struct mailbox
 {
     // TODO [P3-TASK2 mailbox]
+    int used;
+    char name[MAX_NAME_LEN];
+    int ref_count;
+
+    char buff[MAX_MBOX_LENGTH];
+    int read_pos;
+    int write_pos;
+    int data_size;
+
+    uint64_t generation;
+    mutex_lock_t mutex;
+    condition_t can_read;
+    condition_t can_write;
+
 } mailbox_t;
 
 #define MBOX_NUM 16
-void init_mbox();
+void init_mbox(void);
+
 int do_mbox_open(char *name);
 void do_mbox_close(int mbox_idx);
 int do_mbox_send(int mbox_idx, void * msg, int msg_length);

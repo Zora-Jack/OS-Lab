@@ -2,10 +2,19 @@
 #include <os/sched.h>
 #include <os/list.h>
 #include <atomic.h>
+#include <os/string.h>
 
 mutex_lock_t mlocks[LOCK_NUM];
 barrier_t barriers[BARRIER_NUM];
+condition_t conditions[CONDITION_NUM];
+semaphore_t semaphores[SEMAPHORE_NUM];
+mailbox_t mailboxs[MBOX_NUM];
 static int mutex_count;
+typedef enum {
+    SEMA_OK=0,
+    SEMA_INVALID=-1,
+    SEMA_DESTROYED=-2,
+}sema_result_t;
 
 void init_locks(void)
 {
@@ -62,16 +71,22 @@ int do_mutex_lock_init(int key)
 
     return mutex_count++;
 }
-
-void do_mutex_lock_acquire(int mlock_idx)
-{
-    /* TODO: [p2-task2] acquire mutex lock */
-    mutex_lock_t *mutex = &mlocks[mlock_idx];
+static void acquire_mutex(mutex_lock_t *mutex){
     while (!spin_lock_try_acquire(&mutex->lock)){
         do_block(&current_running->list,&mutex->block_queue);
         
     }
     mutex->owner_pid= current_running->pid;
+}
+
+void do_mutex_lock_acquire(int mlock_idx)
+{
+    /* TODO: [p2-task2] acquire mutex lock */
+    if (mlock_idx < 0 || mlock_idx >= mutex_count) {
+        return;
+    }
+    mutex_lock_t *mutex = &mlocks[mlock_idx];
+    acquire_mutex(mutex);
 }
 
 static void release_mutex(mutex_lock_t *mutex){
@@ -86,6 +101,9 @@ void do_mutex_lock_release(int mlock_idx)
 {
     /* TODO: [p2-task2] release mutex lock */
     mutex_lock_t *mutex=&mlocks[mlock_idx];
+    if (mlock_idx < 0 || mlock_idx >= mutex_count) {
+        return;
+    }
     if (mutex->owner_pid!=current_running->pid){
         return;
     }
@@ -181,4 +199,379 @@ void do_barrier_destroy(int bar_idx){
     barrier->generations=0;
     barrier->key=0;
     barrier->used=0;
+}
+
+void init_conditions(void){
+    for (int i=0;i<CONDITION_NUM;i++){
+        list_init(&conditions[i].block_queue);
+        conditions[i].key=0;
+        conditions[i].used=0;
+    }
+}
+int do_condition_init(int key){
+    int free_slot=-1;
+    for (int i=0;i<CONDITION_NUM;i++){
+        if (!conditions[i].used) {
+            if (free_slot == -1) {
+                free_slot = i;
+            }
+            continue;
+        }
+        if (conditions[i].key==key){
+            return i;
+        }
+    }
+
+    if (free_slot == -1) {
+        return -1;
+    }
+
+    conditions[free_slot].used=1;
+    conditions[free_slot].key=key;
+    list_init(&conditions[free_slot].block_queue);
+    return free_slot;
+}
+static void wait_condition(condition_t *cond,mutex_lock_t *mutex){
+    release_mutex(mutex);
+     do_block(&current_running->list,&cond->block_queue);
+    acquire_mutex(mutex);
+}
+void do_condition_wait(int cond_idx, int mutex_idx){
+    if (cond_idx <0 || cond_idx>=CONDITION_NUM){
+        return;
+    }
+    condition_t *cond=&conditions[cond_idx];
+    if (!cond->used){
+        return;
+    }
+    if (mutex_idx <0 || mutex_idx>=mutex_count){
+        return;
+    }
+    mutex_lock_t *lock = &mlocks[mutex_idx];
+    if (lock->owner_pid!=current_running->pid){
+        return;
+    }
+    wait_condition(cond,lock);
+    
+}
+void do_condition_signal(int cond_idx){
+    if (cond_idx <0 || cond_idx>=CONDITION_NUM){
+        return;
+    }
+    condition_t *cond=&conditions[cond_idx];
+
+    if(!cond->used){
+        return;
+    }
+    if (!list_empty(&cond->block_queue)){
+        do_unblock(cond->block_queue.next);
+    }
+}
+static void broadcast_condition(condition_t *cond){
+    while (!list_empty(&cond->block_queue)){
+        do_unblock(cond->block_queue.next);
+    }
+}
+void do_condition_broadcast(int cond_idx){
+    if (cond_idx <0 || cond_idx>=CONDITION_NUM){
+        return;
+    }
+    condition_t *cond=&conditions[cond_idx];
+
+    if(!cond->used){
+        return;
+    }
+    broadcast_condition(cond);
+}
+void do_condition_destroy(int cond_idx){
+    if (cond_idx <0 || cond_idx>=CONDITION_NUM){
+        return;
+    }
+    condition_t *cond=&conditions[cond_idx];
+
+    if(!cond->used){
+        return;
+    }
+    while (!list_empty(&cond->block_queue)){
+        do_unblock(cond->block_queue.next);
+    }
+    cond->key=0;
+    cond->used=0;
+}
+
+void init_semaphores(void){
+    for (int i=0;i<SEMAPHORE_NUM;i++){
+        list_init(&semaphores[i].block_queue);
+        semaphores[i].key=0;
+        semaphores[i].used=0;
+        semaphores[i].generation=0;
+    }
+}
+int do_semaphore_init(int key, int init){
+    if (init <0){
+        return -1;
+    }
+    int free_slot=-1;
+    for (int i=0;i<SEMAPHORE_NUM;i++){
+        if (!semaphores[i].used) {
+            if (free_slot == -1) {
+                free_slot = i;
+            }
+            continue;
+        }
+        if (semaphores[i].key==key){
+            return i;
+        }
+    }
+
+    if (free_slot == -1) {
+        return -1;
+    }
+    semaphores[free_slot].value=init;
+    semaphores[free_slot].used=1;
+    semaphores[free_slot].key=key;
+    semaphores[free_slot].generation+=1;
+    list_init(&semaphores[free_slot].block_queue);
+    return free_slot;
+}
+void do_semaphore_up(int sema_idx){
+    if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
+        return;
+    }
+    semaphore_t *sema=&semaphores[sema_idx];
+    if (!sema->used) {
+        return;
+    }
+    if (sema->value==INT32_MAX){
+        return;
+    }
+    sema->value++;
+    if (!list_empty(&sema->block_queue)){
+        do_unblock(sema->block_queue.next);
+    }
+}
+int do_semaphore_down(int sema_idx){
+    if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
+        return SEMA_INVALID;
+    }
+    semaphore_t *sema=&semaphores[sema_idx];
+    if (!sema->used) {
+        return SEMA_INVALID;
+    }
+    uint64_t gen = sema->generation;
+    for(;;){
+        if (!sema->used || sema->generation!=gen){
+            return SEMA_DESTROYED;
+        }
+
+        if (sema->value>0){
+            sema->value--;
+            return SEMA_OK;
+        }
+        do_block(&current_running->list,&sema->block_queue);
+    }
+
+}
+void do_semaphore_destroy(int sema_idx){
+    if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
+        return;
+    }
+    semaphore_t *sema=&semaphores[sema_idx];
+    if (!sema->used){
+        return;
+    }
+    sema->used=0;
+    while(!list_empty(&sema->block_queue)){
+        do_unblock(sema->block_queue.next);
+    }
+    sema->key=0;
+    sema->value=0;
+    
+}
+
+
+void init_mbox(void){
+    for (int i=0;i<MBOX_NUM;i++){
+        mailbox_t *mbox=&mailboxs[i];
+        spin_lock_init(&mbox->mutex.lock);
+        list_init(&mbox->mutex.block_queue);
+        mbox->mutex.owner_pid=0;
+        mbox->mutex.key=0;
+        list_init(&mbox->can_read.block_queue);
+        mbox->can_read.key=0;
+        mbox->can_read.used=1;
+        list_init(&mbox->can_write.block_queue);
+        mbox->can_write.key=0;
+        mbox->can_write.used=1;
+
+        mbox->name[0]='\0';
+        mbox->data_size=0;
+        mbox->used=0;
+        mbox->generation=0;
+        mbox->read_pos=0;
+        mbox->write_pos=0;
+        mbox->ref_count=0;
+    }
+}
+int do_mbox_open(char *name){
+    if(name==NULL){
+        return -1;
+    }
+    int name_len=0;
+    while (name_len<MAX_NAME_LEN && name[name_len]!='\0'){
+        name_len++;
+    }
+    if (name_len==0 || name_len==MAX_NAME_LEN){
+        return -1;
+    }
+
+    int free_slot=-1;
+    for (int i=0;i<MBOX_NUM;i++){
+        if (!mailboxs[i].used) {
+            if (free_slot == -1) {
+                free_slot = i;
+            }
+            continue;
+        }
+        if (strcmp(mailboxs[i].name,name)==0){
+            if (mailboxs[i].ref_count==INT32_MAX){
+                return -1;
+            }
+            mailboxs[i].ref_count++;
+            return i;
+        }
+    }
+
+    if (free_slot == -1) {
+        return -1;
+    }
+    mailbox_t *mbox=&mailboxs[free_slot];
+
+    strcpy(mbox->name,name);
+    mbox->ref_count=1;
+    mbox->read_pos=0;
+    mbox->write_pos=0;
+    mbox->data_size=0;
+    mbox->generation++;
+    mbox->used=1;
+    return free_slot;
+}
+void do_mbox_close(int mbox_idx){
+    if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
+        return;
+    }
+    mailbox_t *mbox=&mailboxs[mbox_idx];
+    if (!mbox->used){
+        return;
+    }
+    uint64_t gen=mbox->generation;
+    acquire_mutex(&mbox->mutex);
+    if (!mbox->used || mbox->generation!=gen){
+        release_mutex(&mbox->mutex);
+        return;
+    }
+    mbox->ref_count--;
+    if(mbox->ref_count==0){
+        mbox->used=0;
+        mbox->data_size=0;
+        mbox->name[0]='\0';
+        mbox->read_pos=0;
+        mbox->write_pos=0;
+        broadcast_condition(&mbox->can_read);
+        broadcast_condition(&mbox->can_write);
+    }
+    release_mutex(&mbox->mutex);
+}
+int do_mbox_send(int mbox_idx, void * msg, int msg_length){
+    if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
+        return -1;
+    }
+    mailbox_t *mbox=&mailboxs[mbox_idx];
+    if (!mbox->used){
+        return -1;
+    }
+    if (msg_length < 0 || msg_length > MAX_MBOX_LENGTH) {
+        return -1;
+    }
+    if (msg_length == 0) {
+        return 0;
+    }
+    if (msg == NULL) {
+        return -1;
+    }
+
+    
+    uint64_t gen=mbox->generation;
+    acquire_mutex(&mbox->mutex);
+    int blocked_count=0;
+    for (;;){
+        if (!mbox->used || mbox->generation!=gen){
+            release_mutex(&mbox->mutex);
+            return -1;
+        }
+        
+        if (MAX_MBOX_LENGTH-mbox->data_size>=msg_length){
+            break;
+        }
+        blocked_count++;
+        wait_condition(&mbox->can_write,&mbox->mutex);
+    }
+
+    const char *src=(const char*)msg;
+    for (int i=0;i<msg_length;i++){
+        mbox->buff[mbox->write_pos]=src[i];
+        mbox->write_pos=(mbox->write_pos+1)%MAX_MBOX_LENGTH;
+    }
+    mbox->data_size+=msg_length;
+
+    broadcast_condition(&mbox->can_read);
+    release_mutex(&mbox->mutex);
+    return blocked_count;
+    
+}
+int do_mbox_recv(int mbox_idx, void * msg, int msg_length){
+    if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
+        return -1;
+    }
+    mailbox_t *mbox=&mailboxs[mbox_idx];
+    if (!mbox->used){
+        return -1;
+    }
+    if (msg_length < 0 || msg_length > MAX_MBOX_LENGTH) {
+        return -1;
+    }
+    if (msg_length == 0) {
+        return 0;
+    }
+    if (msg == NULL) {
+        return -1;
+    }
+
+
+    uint64_t gen=mbox->generation;
+    acquire_mutex(&mbox->mutex);
+    int blocked_count=0;
+    for (;;){
+        if (!mbox->used || mbox->generation!=gen){
+            release_mutex(&mbox->mutex);
+            return -1;
+        }
+        
+        if (mbox->data_size>=msg_length){
+            break;
+        }
+        blocked_count++;
+        wait_condition(&mbox->can_read,&mbox->mutex);
+    }
+
+    char *dst = (char *)msg;
+    for (int i=0;i<msg_length;i++){
+        dst[i]=mbox->buff[mbox->read_pos];
+        mbox->read_pos=(mbox->read_pos+1)%MAX_MBOX_LENGTH;
+    }
+    mbox->data_size-=msg_length;
+
+    broadcast_condition(&mbox->can_write);
+    release_mutex(&mbox->mutex);
+    return blocked_count;
 }
