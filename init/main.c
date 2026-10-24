@@ -104,6 +104,10 @@ static void init_pcb(void)
     list_init(&pid0_pcb.wait_list);
     current_running = &pid0_pcb;
     char *argv[]={"shell",NULL};
+    init_barriers();
+    init_conditions();
+    init_semaphores();
+    init_mbox();
     do_exec("shell",1,argv);
 
 }
@@ -135,6 +139,25 @@ static void init_syscall(void)
     syscall[SYSCALL_WAITPID] = (long(*)())do_waitpid;
     syscall[SYSCALL_GETPID] = (long(*)())do_getpid;
     syscall[SYSCALL_CLEAR] = (long(*)())screen_clear;
+    syscall[SYSCALL_BARR_INIT] = (long(*)())do_barrier_init;
+    syscall[SYSCALL_BARR_WAIT] = (long(*)())do_barrier_wait;
+    syscall[SYSCALL_BARR_DESTROY] = (long(*)())do_barrier_destroy;
+
+    syscall[SYSCALL_COND_INIT] = (long(*)())do_condition_init;
+    syscall[SYSCALL_COND_WAIT] = (long(*)())do_condition_wait;
+    syscall[SYSCALL_COND_SIGNAL] = (long(*)())do_condition_signal;
+    syscall[SYSCALL_COND_BROADCAST] = (long(*)())do_condition_broadcast;
+    syscall[SYSCALL_COND_DESTROY] = (long(*)())do_condition_destroy;
+
+    syscall[SYSCALL_SEMA_INIT] = (long(*)())do_semaphore_init;
+    syscall[SYSCALL_SEMA_UP] = (long(*)())do_semaphore_up;
+    syscall[SYSCALL_SEMA_DOWN] = (long(*)())do_semaphore_down;
+    syscall[SYSCALL_SEMA_DESTROY] = (long(*)())do_semaphore_destroy;
+
+    syscall[SYSCALL_MBOX_OPEN] = (long(*)())do_mbox_open;
+    syscall[SYSCALL_MBOX_CLOSE] = (long(*)())do_mbox_close;
+    syscall[SYSCALL_MBOX_SEND] = (long(*)())do_mbox_send;
+    syscall[SYSCALL_MBOX_RECV] = (long(*)())do_mbox_recv;
 }
 /************************************************************/
 
