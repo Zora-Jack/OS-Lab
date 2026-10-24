@@ -7,6 +7,9 @@
 
 #define SCREEN_WIDTH    80
 #define SCREEN_HEIGHT   50
+/* Keep the separator aligned with SHELL_BEGIN in test/shell.c. */
+#define SHELL_SEPARATOR_ROW 20
+#define SHELL_TOP (SHELL_SEPARATOR_ROW + 1)
 #define SCREEN_LOC(x, y) ((y) * SCREEN_WIDTH + (x))
 
 /* screen buffer */
@@ -34,33 +37,71 @@ static void vt100_hidden_cursor()
     printv("%c[?25l", 27);
 }
 
-/* write a char */
+/* Move only the shell contents; old_screen still describes the terminal. */
+static void screen_scroll_shell(void)
+{
+    for (int y = SHELL_TOP; y < SCREEN_HEIGHT - 1; y++) {
+        for (int x = 0; x < SCREEN_WIDTH; x++) {
+            new_screen[SCREEN_LOC(x, y)] =
+                new_screen[SCREEN_LOC(x, y + 1)];
+        }
+    }
+    for (int x = 0; x < SCREEN_WIDTH; x++) {
+        new_screen[SCREEN_LOC(x, SCREEN_HEIGHT - 1)] = ' ';
+    }
+}
+
+/* Explicit newlines and automatic wrapping use the same boundaries. */
+static void screen_newline(void)
+{
+    current_running->cursor_x = 0;
+    if (current_running->cursor_y >= SHELL_TOP) {
+        if (current_running->cursor_y == SCREEN_HEIGHT - 1) {
+            screen_scroll_shell();
+        } else {
+            current_running->cursor_y++;
+        }
+    } else if (current_running->cursor_y == SHELL_SEPARATOR_ROW) {
+        current_running->cursor_y = SHELL_TOP;
+    } else if (current_running->cursor_y < SHELL_SEPARATOR_ROW - 1) {
+        current_running->cursor_y++;
+    }
+}
+
 /* write a char */
 void screen_write_ch(char ch)
 {
-    if (ch == '\n')
-    {
+    /* Never use an out-of-range PCB cursor to index the screen buffer. */
+    if (current_running->cursor_x < 0)
         current_running->cursor_x = 0;
-        if (current_running->cursor_y < SCREEN_HEIGHT)
-            current_running->cursor_y++;
-    }
-    else if (ch == '\b' || ch == '\177')
-    {	
+    else if (current_running->cursor_x >= SCREEN_WIDTH)
+        current_running->cursor_x = SCREEN_WIDTH - 1;
+    if (current_running->cursor_y < 0)
+        current_running->cursor_y = 0;
+    else if (current_running->cursor_y >= SCREEN_HEIGHT)
+        current_running->cursor_y = SCREEN_HEIGHT - 1;
+
+    if (ch == '\n') {
+        screen_newline();
+    } else if (ch == '\r') {
+        current_running->cursor_x = 0;
+    } else if (ch == '\b' || ch == '\177') {
         // TODO: [P3] support backspace here
-        if (current_running->cursor_x>=1){
-            current_running->cursor_x-=1;
-            new_screen[SCREEN_LOC(current_running->cursor_x, current_running->cursor_y)] = ' ';   
+        if (current_running->cursor_x > 0) {
+            current_running->cursor_x--;
+        } else if (current_running->cursor_y > SHELL_TOP) {
+            current_running->cursor_y--;
+            current_running->cursor_x = SCREEN_WIDTH - 1;
+        } else {
+            return;
         }
-        
-    }
-    else
-    {
-        new_screen[SCREEN_LOC(current_running->cursor_x, current_running->cursor_y)] = ch;
-        if (++current_running->cursor_x >= SCREEN_WIDTH)
-        {
-            current_running->cursor_x = 0;
-            if (current_running->cursor_y < SCREEN_HEIGHT)
-                current_running->cursor_y++;
+        new_screen[SCREEN_LOC(current_running->cursor_x,
+                              current_running->cursor_y)] = ' ';
+    } else {
+        new_screen[SCREEN_LOC(current_running->cursor_x,
+                              current_running->cursor_y)] = ch;
+        if (++current_running->cursor_x >= SCREEN_WIDTH) {
+            screen_newline();
         }
     }
 }
