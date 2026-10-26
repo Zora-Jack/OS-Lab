@@ -234,6 +234,15 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         pcb[slot].pid=process_id++;
 
         new_pcb=&pcb[slot];
+        new_pcb->running_cpu=-1;
+        //继承父进程的mask
+        if (is_idle_task(current_running)){
+            new_pcb->affinity_mask=CPU_MASK_ALL;
+        }
+        else{
+            new_pcb->affinity_mask=current_running->affinity_mask;
+        }
+
         new_pcb->kernel_stack_base = allocKernelPage(1);
         new_pcb->user_stack_base = allocUserPage(1);
         ptr_t kernel_stack_top = new_pcb->kernel_stack_base + PAGE_SIZE;
@@ -289,12 +298,22 @@ static void terminate_process(pcb_t *target){
     
     
 }
+static pcb_t *pick_next_for_cpu(unsigned long cpu_id){
+    list_node_t *node;
+
+    for (node=ready_queue.next;node!=&ready_queue;node=node->next){
+        pcb_t *task=pcb_from_node(node);
+        if (task->affinity_mask & (1U<<cpu_id)){
+            return task;
+        }
+    }
+    return NULL;
+}
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
     reap_exited_processes();
-    pcb_t *prev=current_running;
-    pcb_t *next;
+    
     // 原加权调度的运行时间记账。
     // uint64_t now=get_ticks();
     // account_running(prev,now);
@@ -305,25 +324,29 @@ void do_scheduler(void)
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
-    
+    unsigned long cpu_id=get_current_cpu_id();
+    assert(cpu_id < NR_CPUS);
+    pcb_t *prev=current_running;
+    pcb_t *next;
+
+
     if(!is_idle_task(prev) && prev->status==TASK_RUNNING){
         //加入队列
         prev->status=TASK_READY;
         list_add_tail(&prev->list, &ready_queue);
     }
-    //选择后续进程，如果不是空队列就要退出
-    if (list_empty(&ready_queue)){
-        unsigned long cpu_id = get_current_cpu_id();
-        assert(cpu_id < NR_CPUS);
-        next = &idle_pcb[cpu_id];
+    prev->running_cpu=-1;
+    next=pick_next_for_cpu(cpu_id);
+    //next=pick_next();
+
+    if (next==NULL){
+        next=&idle_pcb[cpu_id];
     }
     else{
-        // next = pick_next();
-        // 时间片轮转：当前可运行任务入队尾，下一任务取队首。
-        next = pcb_from_node(ready_queue.next);
         list_del(&next->list);
     }
-    next->status=TASK_RUNNING;
+    next->status = TASK_RUNNING;
+    next->running_cpu = (int)cpu_id;
     // next->period_ticks=get_ticks();
     
     // TODO: [p2-task1] switch_to current_running
@@ -402,16 +425,24 @@ long do_set_sche_workload(int workload)
 }
 
 void do_process_show(void){
-    printk("PID   STATUS\n");
-    printk("%d   %d\n",0,TASK_READY);
+    printk("PID   STATUS   MASK   CPU\n");
     for (int i=0;i<NUM_MAX_TASK;i++){
-        if (pcb[i].pid<=0){
+        
+        if (pcb[i].pid <= 0 || pcb[i].status == TASK_EXITED) {
             continue;
         }
-        if (pcb[i].status==TASK_EXITED){
-            continue;
+        if (pcb[i].status == TASK_RUNNING) {
+            printk("%d   %d   0x%x   %d\n",
+            pcb[i].pid,
+            pcb[i].status,
+            pcb[i].affinity_mask,
+            pcb[i].running_cpu);
+        } else {
+            printk("%d   %d   0x%x   -\n",
+            pcb[i].pid,
+            pcb[i].status,
+            pcb[i].affinity_mask);
         }
-        printk("%d   %d\n",pcb[i].pid,pcb[i].status);
     }
 }
 

@@ -34,6 +34,7 @@
 #include <os/smp.h>
 
 #define NUM_MAX_TASK 16
+#define CPU_MASK_ALL ((1U << NR_CPUS) -1U)
 
 /* used to save register infomation */
 typedef struct regs_context
@@ -97,6 +98,9 @@ typedef struct pcb
     uint64_t vruntime;
     uint32_t sched_weight;
     int kill_pending;
+
+    uint32_t affinity_mask;
+    int running_cpu;
 
 } pcb_t;
 
