@@ -182,54 +182,62 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     }
     init_idle_pcb(hartid);
 
-    if (hartid!=0){
-        asm volatile("fence" ::: "memory");
+    
+    if (hartid==0){
+        smp_init();
+        // Init jump table provided by kernel and bios(ΦωΦ)
+        init_jmptab();
+
+        // Init task information (〃'▽'〃)
+        init_task_info(boot_tasks,boot_tasknum,boot_app_base);
+
+        // Init Process Control Blocks |•'-'•) ✧
+        init_pcb();
+        printk("> [INIT] PCB initialization succeeded.\n");
+
+        // Read CPU frequency (｡•ᴗ-)_
+        time_base = bios_read_fdt(TIMEBASE);
+
+        // Init lock mechanism o(´^｀)o
+        init_locks();
+        printk("> [INIT] Lock mechanism initialization succeeded.\n");
+
+        // Init interrupt (^_^)
+        init_exception();
+        printk("> [INIT] Interrupt processing initialization succeeded.\n");
+
+        // Init system call table (0_0)
+        init_syscall();
+        printk("> [INIT] System call initialized successfully.\n");
+
+        // Init screen (QAQ)
+        init_screen();
+        printk("> [INIT] SCREEN initialization succeeded.\n");
+
+        printv("[SMP] hart %lu initialization finished.\r\n",hartid);
+        wakeup_other_hart();
+    }
+    else{
+        setup_exception();
 
         printv("[SMP] hart %lu entered  main.\r\n",hartid);
-
-        while(1){
-            asm volatile("wfi");
-        }
     }
-    // Init jump table provided by kernel and bios(ΦωΦ)
-    init_jmptab();
 
-    // Init task information (〃'▽'〃)
-    init_task_info(boot_tasks,boot_tasknum,boot_app_base);
 
-    // Init Process Control Blocks |•'-'•) ✧
-    init_pcb();
-    printk("> [INIT] PCB initialization succeeded.\n");
-
-    // Read CPU frequency (｡•ᴗ-)_
-    time_base = bios_read_fdt(TIMEBASE);
-
-    // Init lock mechanism o(´^｀)o
-    init_locks();
-    printk("> [INIT] Lock mechanism initialization succeeded.\n");
-
-    // Init interrupt (^_^)
-    init_exception();
-    printk("> [INIT] Interrupt processing initialization succeeded.\n");
-
-    // Init system call table (0_0)
-    init_syscall();
-    printk("> [INIT] System call initialized successfully.\n");
-
-    // Init screen (QAQ)
-    init_screen();
-    printk("> [INIT] SCREEN initialization succeeded.\n");
-
-    printv("[SMP] hart %lu initialization finished.\r\n",hartid);
-    wakeup_other_hart();
-
-    while (1){
-        asm volatile("wfi");
-    }
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
+    disable_interrupt();
+    lock_kernel();
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
+    unlock_kernel();
 
+    asm volatile(
+        "csrw sie,%0"
+        :
+        :"r"((reg_t)SIE_STIE)
+        :"memory"
+    );
+    enable_interrupt();
 
     // Task loading and context setup belong in init_pcb().
 
@@ -240,7 +248,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         //do_scheduler();
 
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi
-        enable_preempt();
+        //enable_preempt();
         asm volatile("wfi");
     }
 
