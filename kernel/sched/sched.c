@@ -18,7 +18,8 @@
 #include <type.h>
 #include <csr.h>
 
-#define VRUNTIME_SCALE (1ULL << 20)
+// 原工作量加权调度算法，暂时停用，保留供参考。
+// #define VRUNTIME_SCALE (1ULL << 20)
 #define EXEC_MAX_ARGC       16
 #define EXEC_ARG_AREA_SIZE  1024
 
@@ -36,7 +37,7 @@ LIST_HEAD(sleep_queue);
 
 /* global process id */
 pid_t process_id = 1;
-static uint64_t min_vruntime = 0;
+// static uint64_t min_vruntime = 0;
 
 static int is_idle_task(const pcb_t *task){
     for (int i=0;i<NR_CPUS;i++){
@@ -46,76 +47,77 @@ static int is_idle_task(const pcb_t *task){
     }
     return 0;
 }
-static void account_running(pcb_t *task,uint64_t now){
-    if (task==&pid0_pcb){
-        return;
-    }
-    uint64_t elapsed = now-task->period_ticks;
-    uint32_t weight= task->sched_weight;
-    if (weight==0){
-        weight=16;
-    }
-    task->total_ticks+=elapsed;
-    task->vruntime+=elapsed*VRUNTIME_SCALE/weight;
-    task->period_ticks=now;
-}
-
-static pcb_t *pick_next(void)
-{
-    list_node_t *node;
-    uint64_t base = 0;
-
-    /* 找到就绪进程中最小的有效每步开销。 */
-    for (node = ready_queue.next;
-         node != &ready_queue;
-         node = node->next) {
-        pcb_t *task = pcb_from_node(node);
-
-        if (task->step_cost != 0 &&
-            (base == 0 || task->step_cost < base)) {
-            base = task->step_cost;
-        }
-    }
-
-    /* 最小开销对应约 16 的权重，保留一定比例精度。 */
-    uint64_t unit = base / 16;
-    if (unit == 0) {
-        unit = 1;
-    }
-
-    pcb_t *next = NULL;
-
-    for (node = ready_queue.next;
-         node != &ready_queue;
-         node = node->next) {
-        pcb_t *task = pcb_from_node(node);
-        uint64_t weight = 16;
-
-        /* 尚未获得有效测量的进程使用默认权重。 */
-        if (task->step_cost != 0) {
-            weight = task->step_cost / unit;
-
-            if (weight < 1) {
-                weight = 1;
-            }
-            if (weight > 256) {
-                weight = 256;
-            }
-        }
-
-        task->sched_weight = (uint32_t)weight;
-
-        if (next == NULL || task->vruntime < next->vruntime) {
-            next = task;
-        }
-    }
-
-    if (next != NULL &&
-        next->vruntime > min_vruntime) {
-        min_vruntime = next->vruntime;
-    }
-    return next;
-}
+// 原工作量加权调度算法，暂时停用，保留供参考。
+// static void account_running(pcb_t *task,uint64_t now){
+//     if (task==&pid0_pcb){
+//         return;
+//     }
+//     uint64_t elapsed = now-task->period_ticks;
+//     uint32_t weight= task->sched_weight;
+//     if (weight==0){
+//         weight=16;
+//     }
+//     task->total_ticks+=elapsed;
+//     task->vruntime+=elapsed*VRUNTIME_SCALE/weight;
+//     task->period_ticks=now;
+// }
+//
+// static pcb_t *pick_next(void)
+// {
+//     list_node_t *node;
+//     uint64_t base = 0;
+//
+//     /* 找到就绪进程中最小的有效每步开销。 */
+//     for (node = ready_queue.next;
+//          node != &ready_queue;
+//          node = node->next) {
+//         pcb_t *task = pcb_from_node(node);
+//
+//         if (task->step_cost != 0 &&
+//             (base == 0 || task->step_cost < base)) {
+//             base = task->step_cost;
+//         }
+//     }
+//
+//     /* 最小开销对应约 16 的权重，保留一定比例精度。 */
+//     uint64_t unit = base / 16;
+//     if (unit == 0) {
+//         unit = 1;
+//     }
+//
+//     pcb_t *next = NULL;
+//
+//     for (node = ready_queue.next;
+//          node != &ready_queue;
+//          node = node->next) {
+//         pcb_t *task = pcb_from_node(node);
+//         uint64_t weight = 16;
+//
+//         /* 尚未获得有效测量的进程使用默认权重。 */
+//         if (task->step_cost != 0) {
+//             weight = task->step_cost / unit;
+//
+//             if (weight < 1) {
+//                 weight = 1;
+//             }
+//             if (weight > 256) {
+//                 weight = 256;
+//             }
+//         }
+//
+//         task->sched_weight = (uint32_t)weight;
+//
+//         if (next == NULL || task->vruntime < next->vruntime) {
+//             next = task;
+//         }
+//     }
+//
+//     if (next != NULL &&
+//         next->vruntime > min_vruntime) {
+//         min_vruntime = next->vruntime;
+//     }
+//     return next;
+// }
 
 static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_bytes[EXEC_MAX_ARGC]){
     //名字不存在
@@ -292,8 +294,9 @@ void do_scheduler(void)
     reap_exited_processes();
     pcb_t *prev=current_running;
     pcb_t *next;
-    uint64_t now=get_ticks();
-    account_running(prev,now);
+    // 原加权调度的运行时间记账。
+    // uint64_t now=get_ticks();
+    // account_running(prev,now);
     check_sleeping();
 
     /************************************************************/
@@ -302,21 +305,25 @@ void do_scheduler(void)
 
     // TODO: [p2-task1] Modify the current_running pointer.
     
-    if(prev!=&pid0_pcb && prev->status==TASK_RUNNING){
+    if(!is_idle_task(prev) && prev->status==TASK_RUNNING){
         //加入队列
         prev->status=TASK_READY;
         list_add_tail(&prev->list, &ready_queue);
     }
     //选择后续进程，如果不是空队列就要退出
     if (list_empty(&ready_queue)){
-        next=&pid0_pcb;
+        unsigned long cpu_id = get_current_cpu_id();
+        assert(cpu_id < NR_CPUS);
+        next = &idle_pcb[cpu_id];
     }
     else{
-        next = pick_next(); 
+        // next = pick_next();
+        // 时间片轮转：当前可运行任务入队尾，下一任务取队首。
+        next = pcb_from_node(ready_queue.next);
         list_del(&next->list);
     }
     next->status=TASK_RUNNING;
-    next->period_ticks=get_ticks();
+    // next->period_ticks=get_ticks();
     
     // TODO: [p2-task1] switch_to current_running
     if (prev!=next){
@@ -349,9 +356,10 @@ void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
     pcb_t * pcb=pcb_from_node(pcb_node);
-    if (pcb->vruntime < min_vruntime) {
-        pcb->vruntime = min_vruntime;
-    }
+    // 原加权调度的唤醒补偿，轮转调度不使用。
+    // if (pcb->vruntime < min_vruntime) {
+    //     pcb->vruntime = min_vruntime;
+    // }
     pcb->status=TASK_READY;
     list_del(pcb_node);
     list_add_tail(pcb_node,&ready_queue);
@@ -363,30 +371,31 @@ long do_set_sche_workload(int workload)
         return -1;
     }
     pcb_t *task = current_running;
-    uint64_t now = get_ticks();
-    account_running(task,now);
-    if (task->workload<0){
-        task->round_steps = workload;
-        task->total_ticks = 0;
-    }
-    else if (task->workload == 1 && workload > 1 ){
-        uint64_t cost = task->total_ticks / (uint64_t)task->round_steps;
-        if (cost == 0) {
-            cost = 1;
-        }
-        /* 首次直接采用样本，之后按旧值 3/4、新值 1/4 平滑。 */
-        if (task->step_cost == 0) {
-            task->step_cost = cost;
-        } else {
-            task->step_cost = (3 * task->step_cost + cost) / 4;
-        }
-        task->round_steps = workload;
-        task->total_ticks = 0;
-    }
-    else if(workload>=task->workload){
-        task->round_steps = workload;
-        task->total_ticks = 0;
-    }
+    // 保留 workload 接口和参数检查；轮转调度不使用以下旧统计。
+    // uint64_t now = get_ticks();
+    // account_running(task,now);
+    // if (task->workload<0){
+    //     task->round_steps = workload;
+    //     task->total_ticks = 0;
+    // }
+    // else if (task->workload == 1 && workload > 1 ){
+    //     uint64_t cost = task->total_ticks / (uint64_t)task->round_steps;
+    //     if (cost == 0) {
+    //         cost = 1;
+    //     }
+    //     /* 首次直接采用样本，之后按旧值 3/4、新值 1/4 平滑。 */
+    //     if (task->step_cost == 0) {
+    //         task->step_cost = cost;
+    //     } else {
+    //         task->step_cost = (3 * task->step_cost + cost) / 4;
+    //     }
+    //     task->round_steps = workload;
+    //     task->total_ticks = 0;
+    // }
+    // else if(workload>=task->workload){
+    //     task->round_steps = workload;
+    //     task->total_ticks = 0;
+    // }
     task->workload=workload;
     return 0;
 }
