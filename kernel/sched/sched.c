@@ -258,6 +258,7 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         new_pcb->step_cost = 0;
         new_pcb->vruntime = 0;
         new_pcb->sched_weight = 16;
+        new_pcb->kill_pending = 0;
         list_init(&new_pcb->wait_list);
         init_pcb_stack(kernel_stack_top,user_sp,entry_point,new_pcb,argc,argv_base);
         new_pcb->status = TASK_READY;
@@ -429,10 +430,16 @@ int do_kill(pid_t pid){
         return 0;
     }
     int kill_self = (target==current_running);
-    terminate_process(target);
     if (kill_self){
-        do_scheduler();
-        assert(0);
+        do_exit();
+    }
+    else if (target->status==TASK_RUNNING){
+        target->kill_pending=1;
+        return 1;
+    }
+    else {
+        terminate_process(target);
+        return 1;
     }
     return 1;
 

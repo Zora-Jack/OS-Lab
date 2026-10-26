@@ -96,6 +96,7 @@ typedef struct pcb
     uint64_t step_cost;
     uint64_t vruntime;
     uint32_t sched_weight;
+    int kill_pending;
 
 } pcb_t;
 

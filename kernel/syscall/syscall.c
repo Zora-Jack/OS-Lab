@@ -5,6 +5,10 @@ long (*syscall[NUM_SYSCALLS])();
 void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
 {
     /* TODO: [p2-task3] handle syscall exception */
+    if (current_running->kill_pending==1){
+        do_exit();
+    }
+    
     uint64_t syscall_no = regs->regs[17];
     regs->sepc+=4;
 
