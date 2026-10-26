@@ -258,4 +258,19 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
     /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_recv */
     return (int)invoke_syscall(SYSCALL_MBOX_RECV, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE);
 }
+
+pid_t sys_exec_affinity(char *name, int argc, char **argv,
+                       uint32_t mask)
+{
+    return (pid_t)invoke_syscall(
+        SYSCALL_EXEC_AFFINITY,
+        (long)name, argc, (long)argv, mask, IGNORE);
+}
+
+int sys_set_affinity(pid_t pid, uint32_t mask)
+{
+    return (int)invoke_syscall(
+        SYSCALL_SET_AFFINITY,
+        pid, mask, IGNORE, IGNORE, IGNORE);
+}
 /************************************************************/

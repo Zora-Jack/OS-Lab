@@ -48,12 +48,14 @@ static void handle_ps(int token_count, char *tokens[]);
 static void handle_clear(int token_count, char *tokens[]);
 static void handle_exec(int token_count, char *tokens[]);
 static void handle_kill(int token_count, char *tokens[]);
+static void handle_taskset(int token_count,char *tokens[]);
 
 static const command_t commands[] = {
     {"ps",    handle_ps},
     {"clear", handle_clear},
     {"exec",  handle_exec},
     {"kill",  handle_kill},
+    {"taskset",handle_taskset},
 };
 
 #define COMMAND_COUNT (sizeof(commands)/sizeof(commands[0]))
@@ -177,6 +179,39 @@ static void handle_kill(int token_count, char *tokens[]){
     if (sys_kill(pid) == 0) {
         printf("No such process: %d\n", pid);
     }
+}
+static void handle_taskset(int token_count, char *tokens[]){
+    if (token_count<2){
+        printf("Usage: taskset <mask> <name> [args...]\n");
+        return;
+    }
+    uint32_t mask;
+    if (strcmp(tokens[1],"-p")==0){
+        if (token_count!=4){
+            printf("Usage: taskset -p <mask> <pid>\n");
+            return;
+        }
+        pid_t pid = atoi(tokens[3]);
+        mask=(uint32_t)atoi(tokens[2]);
+        int ret=sys_set_affinity(pid,mask);
+        if (ret!=1){
+            printf("Failed to set pid %d\n",pid);
+        }
+    }
+    else{
+        if (token_count<3){
+            printf("Usage: taskset <mask> <name> [args...]\n");
+            return;
+        }
+        mask = atoi(tokens[1]);
+        int argc = token_count-2;
+        char **argv = &tokens[2];
+        pid_t pid = sys_exec_affinity(argv[0],argc,argv,mask);
+        if (pid==0){
+            printf("Failed to start task: %s\n", argv[0]);
+        }
+    }
+
 }
 
 int main(void)

@@ -38,5 +38,7 @@
 #define SYSCALL_MBOX_RECV 55
 // P2 workload feedback; 43 is reserved for P3 SHOW_TASK.
 #define SYSCALL_SET_SCHE_WORKLOAD 56
+#define SYSCALL_EXEC_AFFINITY 57
+#define SYSCALL_SET_AFFINITY 58
 
 #endif

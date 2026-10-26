@@ -197,7 +197,7 @@ static void init_pcb_stack(
 
 }
 
-static pid_t init_pcb(char *name, int argc, char *argv[])
+static pid_t init_pcb(char *name, int argc, char *argv[],uint32_t mask)
 {
     size_t arg_bytes[EXEC_MAX_ARGC];
     if(!check_exec_args(name,argc,argv,arg_bytes)){
@@ -234,15 +234,8 @@ static pid_t init_pcb(char *name, int argc, char *argv[])
         pcb[slot].pid=process_id++;
 
         new_pcb=&pcb[slot];
+        new_pcb->affinity_mask=mask;
         new_pcb->running_cpu=-1;
-        //继承父进程的mask
-        if (is_idle_task(current_running)){
-            new_pcb->affinity_mask=CPU_MASK_ALL;
-        }
-        else{
-            new_pcb->affinity_mask=current_running->affinity_mask;
-        }
-
         new_pcb->kernel_stack_base = allocKernelPage(1);
         new_pcb->user_stack_base = allocUserPage(1);
         ptr_t kernel_stack_top = new_pcb->kernel_stack_base + PAGE_SIZE;
@@ -494,9 +487,47 @@ int do_waitpid(pid_t pid){
     return pid;
 }
 pid_t do_exec(char *name, int argc, char *argv[]){
-    return init_pcb(name,argc,argv);
+    uint32_t mask;
+    //继承父进程的mask
+    if (is_idle_task(current_running)){
+        mask=CPU_MASK_ALL;
+    }
+    else{
+        mask=current_running->affinity_mask;
+    }
+    return init_pcb(name,argc,argv,mask);
+}
+pid_t do_exec_affinity(char *name,int argc,char *argv[],uint32_t mask){
+    if (mask==0||(mask & ~CPU_MASK_ALL)!=0){
+        return 0;
+    }
+    return init_pcb(name,argc,argv,mask);
 }
 
+int do_set_affinity(pid_t pid,uint32_t mask){
+    if (pid<=0 || mask == 0 ||
+    (mask & ~CPU_MASK_ALL) != 0){
+        return 0;
+    }
+    pcb_t *target=NULL;
+    for (int i=0;i<NUM_MAX_TASK;i++){
+        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+            target = &pcb[i];
+            break;
+        }
+    }
+    if (target==NULL){
+        return 0;
+    }
+    target->affinity_mask=mask;
+    if (target==current_running){
+        unsigned long cpu_id=get_current_cpu_id();
+        if ((mask &(1U<<cpu_id))==0){
+            do_scheduler();
+        }
+    }
+    return 1;
+}
 void do_exit(void){
     terminate_process(current_running);
     do_scheduler();

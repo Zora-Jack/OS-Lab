@@ -63,6 +63,11 @@ int sys_mbox_open(char * name);
 void sys_mbox_close(int mbox_id);
 int sys_mbox_send(int mbox_idx, void *msg, int msg_length);
 int sys_mbox_recv(int mbox_idx, void *msg, int msg_length);
+
+pid_t sys_exec_affinity(char *name, int argc, char **argv,
+                       uint32_t mask);
+
+int sys_set_affinity(pid_t pid, uint32_t mask);
 /************************************************************/
 
 #endif

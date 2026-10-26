@@ -144,6 +144,8 @@ extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
 extern void do_process_show();
 extern pid_t do_getpid();
+extern pid_t do_exec_affinity(char *name,int argc,char *argv[],uint32_t mask);
+extern int do_set_affinity(pid_t pid,uint32_t mask);
 /************************************************************/
 
 #endif
