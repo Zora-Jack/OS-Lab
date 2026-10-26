@@ -3,6 +3,8 @@
 #include <os/kernel.h>
 #include <type.h>
 
+static uint8_t task_loaded[TASK_MAXNUM];
+
 uint64_t load_task_img(const char *taskname)
 {
     /**
@@ -22,8 +24,9 @@ uint64_t load_task_img(const char *taskname)
         return 0;
     }
     uint32_t app_size = tasks[taskid].app_size;
-    if (app_size > TASK_SIZE) {
-        bios_putstr("Application image is too large.\n\r");
+    uint64_t mem_size = tasks[taskid].mem_size;
+    if (mem_size==0||mem_size > TASK_SIZE) {
+        bios_putstr("Invalid application size.\n\r");
         return 0;
     }
     uint32_t start_sector = app_base_sector+(tasks[taskid].imageoffset)/SECTOR_SIZE;
@@ -31,10 +34,19 @@ uint64_t load_task_img(const char *taskname)
     uint32_t sector_count = NBYTES2SEC(offset_in_sector+tasks[taskid].app_size);
     uint64_t dest_memory = tasks[taskid].app_entry_loc;
 
+    if (task_loaded[taskid]){
+        return dest_memory;
+    }
+
     static uint8_t app_buffer[NBYTES2SEC(TASK_SIZE+SECTOR_SIZE-1)*SECTOR_SIZE]__attribute__((aligned(512)));
-    bios_sd_read((unsigned)(uintptr_t)app_buffer,sector_count,start_sector);
-
+    int ret=bios_sd_read((unsigned)(uintptr_t)app_buffer,sector_count,start_sector);
+    if (ret!=0){
+        bios_putstr("Failed to load app.\n\r");
+        return 0;
+    }
+    memset((void *)(uintptr_t)dest_memory,0,(uint32_t)mem_size);
     memcpy((uint8_t *)(uintptr_t)dest_memory,app_buffer+offset_in_sector,app_size);
-
+    asm volatile("fence rw,rw" ::: "memory");
+    task_loaded[taskid] = 1;
     return dest_memory;
 }

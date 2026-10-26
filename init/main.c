@@ -219,8 +219,6 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     }
     else{
         setup_exception();
-
-        printv("[SMP] hart %lu entered  main.\r\n",hartid);
     }
 
 

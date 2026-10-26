@@ -17,6 +17,8 @@ typedef struct {
     uint32_t imageoffset;
     uint32_t app_size;
     uint64_t app_entry_loc;
+    
+    uint64_t mem_size;
 } task_info_t;
 
 extern task_info_t tasks[TASK_MAXNUM];

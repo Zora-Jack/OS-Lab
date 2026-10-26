@@ -19,6 +19,7 @@
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
 #define APP_BASE_LOC (APP_INFO_LOC-4)
+#define TASK_SIZE 0x10000ULL
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t app_size;
     uint64_t app_entry_loc;
 
+    uint64_t mem_size;
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -137,12 +139,16 @@ static void create_image(int nfiles, char *files[])
                 read_phdr(&phdr, fp, ph, ehdr);
 
                 if (phdr.p_type != PT_LOAD) continue;
-
+                if (phdr.p_memsz > TASK_SIZE){
+                    error("application memory size exceeds task slot\n");
+                }
+                taskinfo[taskidx].mem_size=phdr.p_memsz;
                 /* write segment to the image */
                 write_segment(phdr, fp, app_img, &app_offset);
 
             }
             taskinfo[taskidx].app_size=app_offset-taskinfo[taskidx].imageoffset;
+            
         }
         else {
             /* for each program header */

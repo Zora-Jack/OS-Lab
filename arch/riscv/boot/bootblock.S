@@ -69,8 +69,8 @@ main:
     andi s0, s0, 511
 
     // info_size = tasknum * sizeof(task_info_t)
-    // 当前每条 task_info_t 为 48 字节
-    li t1, 48
+    // 当前每条 task_info_t 为 56 字节
+    li t1, 56
     mul t1, s1, t1
 
     // a1 = ceil((扇区内偏移 + info_size) / 512)
