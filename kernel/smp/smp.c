@@ -12,6 +12,13 @@ void smp_init()
 void wakeup_other_hart()
 {
     /* TODO: P3-TASK3 multicore*/
+    unsigned long hart_mask = 1UL<<1;
+    /*
+     * 先完成此前的内存访问，再通过固件发送启动通知。
+     * memory 防止编译器把内存操作跨过这个位置重排。
+     */
+    asm volatile("fence" ::: "memory");
+    send_ipi(&hart_mask);
 }
 
 void lock_kernel()

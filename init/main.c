@@ -10,6 +10,7 @@
 #include <os/string.h>
 #include <os/mm.h>
 #include <os/time.h>
+#include <os/smp.h>
 #include <sys/syscall.h>
 #include <screen.h>
 #include <printk.h>
@@ -92,17 +93,29 @@ static int init_task_info(const task_info_t *boot_tasks,
     return 1;
 }
 
+static void init_idle_pcb(unsigned long hartid){
+    assert(hartid  < NR_CPUS);
+
+    pcb_t *idle = &idle_pcb[hartid];
+
+    ptr_t stack_top = INIT_KERNEL_STACK+hartid*PAGE_SIZE;
+    memset(idle,0,sizeof(*idle));
+
+    idle->pid = 0;
+    idle->status=TASK_RUNNING;
+    idle->kernel_sp=stack_top;
+
+    list_init(&idle->list);
+    list_init(&idle->wait_list);
+
+    current_running=idle;
+}
+
 /************************************************************/
 
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    pid0_pcb.pid = 0;
-    pid0_pcb.kernel_sp = INIT_KERNEL_STACK;
-    pid0_pcb.user_sp = INIT_USER_STACK;
-    pid0_pcb.status=TASK_RUNNING;
-    list_init(&pid0_pcb.wait_list);
-    current_running = &pid0_pcb;
     char *argv[]={"shell",NULL};
     init_barriers();
     init_conditions();
@@ -161,8 +174,23 @@ static void init_syscall(void)
 }
 /************************************************************/
 
-int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,unsigned long boot_app_base)
+int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
+    unsigned long boot_app_base,unsigned long hartid)
 {
+    if (hartid!=0){
+        asm volatile("fence" ::: "memory");
+    }
+    init_idle_pcb(hartid);
+
+    if (hartid!=0){
+        asm volatile("fence" ::: "memory");
+
+        printv("[SMP] hart %lu entered  main.\r\n",hartid);
+
+        while(1){
+            asm volatile("wfi");
+        }
+    }
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 
@@ -192,6 +220,12 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,unsigned long 
     init_screen();
     printk("> [INIT] SCREEN initialization succeeded.\n");
 
+    printv("[SMP] hart %lu initialization finished.\r\n",hartid);
+    wakeup_other_hart();
+
+    while (1){
+        asm volatile("wfi");
+    }
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
     bios_set_timer(get_ticks() + TIMER_INTERVAL);

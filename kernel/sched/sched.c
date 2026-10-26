@@ -10,6 +10,7 @@
 #include <os/string.h>
 #include <os/mm.h>
 #include <os/time.h>
+#include <os/smp.h>
 #include <sys/syscall.h>
 #include <screen.h>
 #include <printk.h>
@@ -22,6 +23,7 @@
 #define EXEC_ARG_AREA_SIZE  1024
 
 pcb_t pcb[NUM_MAX_TASK];
+pcb_t idle_pcb[NR_CPUS];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 pcb_t pid0_pcb = {
     .pid = 0,
@@ -35,6 +37,15 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 static uint64_t min_vruntime = 0;
+
+static int is_idle_task(const pcb_t *task){
+    for (int i=0;i<NR_CPUS;i++){
+        if (task==&idle_pcb[i]){
+            return 1;
+        }
+    }
+    return 0;
+}
 static void account_running(pcb_t *task,uint64_t now){
     if (task==&pid0_pcb){
         return;

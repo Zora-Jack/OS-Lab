@@ -7,12 +7,18 @@
 #include <csr.h>
 
 #define KERNEL_STACK		0x50500000
+#define SECONDARY_KERNEL_STACK 0x50501000
 
 .section ".entry_function","ax"
 ENTRY(_start)
   /* Mask all interrupts */
+  li t0,SR_SIE
+  csrc CSR_SSTATUS,t0
   csrw CSR_SIE, zero
   csrw CSR_SIP, zero
+  csrw CSR_SSCRATCH,zero
+
+  bnez a3,secondary_start
 
   /* TODO: [p1-task2] clear BSS for flat non-ELF images */
   la t0,__bss_start
@@ -26,11 +32,14 @@ ENTRY(_start)
 
   bss_zero_over:
    li sp,KERNEL_STACK
+   j enter_main
 
-
+  secondary_start:
+    li sp,SECONDARY_KERNEL_STACK
 
   /* TODO: [p1-task2] setup C environment */
-  call main
+  enter_main:
+    call main
 
 loop:
   wfi

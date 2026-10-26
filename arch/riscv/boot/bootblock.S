@@ -1,4 +1,5 @@
 #include <asm/biosdef.h>
+#include <csr.h>
 
 // os size location (os_size could be sectors [p1-task3] or bytes [p1-task4])
 .equ os_size_loc, 0x502001fc
@@ -19,7 +20,8 @@ main:
 	// fence on all memory and I/O
 	fence
     // a0 is mhartid
-	bnez a0, secondary
+    mv s3,a0
+	bnez s3, secondary
 
 	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
 	la a0,msg
@@ -97,6 +99,7 @@ pass_task_args:
     add a0, a0, s0       // a0：有效任务表地址
     mv a1, s1           // a1：应用数量
     mv a2, s2           // a2：应用镜像起始扇区
+    mv a3, s3           // a3:核id
 
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
@@ -108,7 +111,23 @@ secondary:
 	 * 2. let stvec pointer to kernel_main
 	 * 3. enable software interrupt for ipi
 	 */
+    li t0,SR_SIE
+    csrc CSR_SSTATUS,t0
+    csrw CSR_SIE,zero
 
+    li t0,kernel
+    csrw CSR_STVEC,t0
+
+    li t0,SIE_SSIE
+    csrw CSR_SIE,t0
+
+    li a0,0
+    li a1,0
+    li a2,0
+    mv a3,s3
+
+    li t0,SR_SIE
+    csrs CSR_SSTATUS,t0
 wait_for_wakeup:
 	wfi
 	j wait_for_wakeup

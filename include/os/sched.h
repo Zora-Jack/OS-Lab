@@ -31,6 +31,7 @@
 
 #include <type.h>
 #include <os/list.h>
+#include <os/smp.h>
 
 #define NUM_MAX_TASK 16
 
@@ -108,8 +109,7 @@ extern list_head sleep_queue;
 register pcb_t * current_running asm("tp");
 extern pid_t process_id;
 
-extern pcb_t pcb[NUM_MAX_TASK];
-extern pcb_t pid0_pcb;
+extern pcb_t idle_pb[NR_CPUS];
 extern const ptr_t pid0_stack;
 extern void ret_from_exception(void);
 
