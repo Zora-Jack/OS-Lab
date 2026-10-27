@@ -6,6 +6,8 @@ import argparse
 import csv
 from pathlib import Path
 import re
+import sys
+import time
 
 import pyte
 
@@ -13,38 +15,43 @@ RECORD = re.compile(r'^PERF (\d{6}) (\d{12}) (\d{12}) (\d{10}) (\d{6})\s*$')
 
 
 def extract(data):
-    screen = pyte.Screen(80, 50)
-    stream = pyte.ByteStream(screen)
     phase = 'no_fly'
     discard = True
     seen = set()
     samples = []
-    # Check only changed rows, including during split serial writes. Matching
-    # sequence numbers guard against a mixture of old and new field values.
-    screen.dirty.clear()
-    for value in data:
-        stream.feed(bytes([value]))
-        dirty = list(screen.dirty)
-        screen.dirty.clear()
-        for y in dirty:
-            row = screen.display[y]
+
+    class CaptureScreen(pyte.Screen):
+        def draw(self, text):
+            nonlocal phase, discard
+            y = self.cursor.y
+            super().draw(text)
+            line = self.buffer[y]
+            if y < 21 and line[0].data != 'P':
+                return
+            # Reading display would rebuild all 4,000 screen cells per write.
+            row = ''.join(line[x].data for x in range(self.columns))
             if phase == 'no_fly' and y >= 21 and re.search(r'\bexec\s+fly\s+&', row):
                 phase = 'with_fly'
-                discard = True  # This window can straddle the launch.
+                discard = True
             match = RECORD.fullmatch(row)
             if not match:
-                continue
+                return
             seq, count, ticks, base, end = map(int, match.groups())
             if seq != end or seq in seen or not ticks or not base:
-                continue
+                return
             seen.add(seq)
             if discard:
-                discard = False  # Also discard the initial warm-up window.
-                continue
+                discard = False
+                return
             samples.append(dict(phase=phase, sample=seq, count=count,
                                 ticks=ticks, timebase=base,
                                 seconds=ticks / base,
                                 items_per_second=count * base / ticks))
+
+    screen = CaptureScreen(80, 50)
+    stream = pyte.ByteStream(screen)
+    for offset in range(0, len(data), 65536):
+        stream.feed(data[offset:offset + 65536])
     return samples
 
 
@@ -53,7 +60,12 @@ def main():
     parser.add_argument('capture', type=Path)
     parser.add_argument('--output', type=Path, default=Path('perf-results'))
     args = parser.parse_args()
-    samples = extract(args.capture.read_bytes())
+    data = args.capture.read_bytes()
+    print(f'Decoding {len(data) / 1048576:.1f} MiB...', file=sys.stderr, flush=True)
+    started = time.monotonic()
+    samples = extract(data)
+    print(f'Decoded in {time.monotonic() - started:.2f}s; {len(samples)} samples.',
+          file=sys.stderr, flush=True)
     if not samples:
         parser.error('No complete samples after warm-up. Capture at least 20 seconds of the new consumer.')
     args.output.mkdir(parents=True, exist_ok=True)
