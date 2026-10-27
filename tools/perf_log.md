@@ -6,6 +6,8 @@ consumer 每秒显示瞬时速度，每十秒显示一次 avg10s 和 PERF 统计
 
 ## 采集
 
+分平台操作流程：[QEMU](task5.md)、[开发板](task5_board.md)。
+
 重新构建包含新 consumer 的镜像。QEMU 在宿主终端执行：
 
 ```bash
