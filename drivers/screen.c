@@ -4,6 +4,7 @@
 #include <os/sched.h>
 #include <os/irq.h>
 #include <os/kernel.h>
+#include <os/lock.h>
 
 #define SCREEN_WIDTH    80
 #define SCREEN_HEIGHT   50
@@ -13,10 +14,14 @@
 #define SCREEN_LOC(x, y) ((y) * SCREEN_WIDTH + (x))
 
 /* screen buffer */
-char new_screen[SCREEN_HEIGHT * SCREEN_WIDTH] = {0};
-char old_screen[SCREEN_HEIGHT * SCREEN_WIDTH] = {0};
-
+static spin_lock_t screen_lock = {.status=UNLOCKED};
+static char new_screen[SCREEN_HEIGHT*SCREEN_WIDTH]={0};
+static char old_screen[SCREEN_HEIGHT*SCREEN_WIDTH]={0};
+static void screen_reflush_locked(void);
+static void screen_clear_locked(void);
+static void screen_write_ch_locked(char ch);
 /* cursor position */
+/* Caller must hold screen_lock. */
 static void vt100_move_cursor(int x, int y)
 {
     // \033[y;xH
@@ -24,6 +29,7 @@ static void vt100_move_cursor(int x, int y)
 }
 
 /* clear screen */
+/* Caller must hold screen_lock. */
 static void vt100_clear()
 {
     // \033[2J
@@ -31,6 +37,7 @@ static void vt100_clear()
 }
 
 /* hidden cursor */
+/* Caller must hold screen_lock. */
 static void vt100_hidden_cursor()
 {
     // \033[?25l
@@ -38,6 +45,7 @@ static void vt100_hidden_cursor()
 }
 
 /* Move only the shell contents; old_screen still describes the terminal. */
+/* Caller must hold screen_lock. */
 static void screen_scroll_shell(void)
 {
     for (int y = SHELL_TOP; y < SCREEN_HEIGHT - 1; y++) {
@@ -52,6 +60,7 @@ static void screen_scroll_shell(void)
 }
 
 /* Explicit newlines and automatic wrapping use the same boundaries. */
+/* Caller must hold screen_lock. */
 static void screen_newline(void)
 {
     current_running->cursor_x = 0;
@@ -69,7 +78,8 @@ static void screen_newline(void)
 }
 
 /* write a char */
-void screen_write_ch(char ch)
+/* Caller must hold screen_lock. */
+void screen_write_ch_locked(char ch)
 {
     /* Never use an out-of-range PCB cursor to index the screen buffer. */
     if (current_running->cursor_x < 0)
@@ -110,12 +120,14 @@ void screen_write_ch(char ch)
 
 void init_screen(void)
 {
+    spin_lock_acquire(&screen_lock);
     vt100_hidden_cursor();
-    vt100_clear();
-    screen_clear();
+    screen_clear_locked();
+    spin_lock_release(&screen_lock);
 }
 
-void screen_clear(void)
+/* Caller must hold screen_lock. */
+void screen_clear_locked(void)
 {
     int i, j;
 	vt100_clear();
@@ -129,11 +141,18 @@ void screen_clear(void)
     }
     current_running->cursor_x = 0;
     current_running->cursor_y = 0;
-    screen_reflush();
+    screen_reflush_locked();
+}
+
+void screen_clear(void){
+    spin_lock_acquire(&screen_lock);
+    screen_clear_locked();
+    spin_lock_release(&screen_lock);
 }
 
 void screen_move_cursor(int x, int y)
 {
+    spin_lock_acquire(&screen_lock);
     if (x >= SCREEN_WIDTH)
         x = SCREEN_WIDTH - 1;
     else if (x < 0)
@@ -145,19 +164,22 @@ void screen_move_cursor(int x, int y)
     current_running->cursor_x = x;
     current_running->cursor_y = y;
     vt100_move_cursor(x + 1, y + 1);
+    spin_lock_release(&screen_lock);
 }
 
 
 
 void screen_write(char *buff)
 {
+    spin_lock_acquire(&screen_lock);
     int i = 0;
     int l = strlen(buff);
 
     for (i = 0; i < l; i++)
     {
-        screen_write_ch(buff[i]);
+        screen_write_ch_locked(buff[i]);
     }
+    spin_lock_release(&screen_lock);
 }
 
 /*
@@ -166,7 +188,8 @@ void screen_write(char *buff)
  * the fact that in order to speed up printing, we only refresh
  * the characters that have been modified since this time.
  */
-void screen_reflush(void)
+/* Caller must hold screen_lock. */
+void screen_reflush_locked(void)
 {
     int i, j;
 
@@ -187,4 +210,10 @@ void screen_reflush(void)
 
     /* recover cursor position */
     vt100_move_cursor(current_running->cursor_x + 1, current_running->cursor_y + 1);
+}
+
+void screen_reflush(void){
+    spin_lock_acquire(&screen_lock);
+    screen_reflush_locked();
+    spin_lock_release(&screen_lock);
 }

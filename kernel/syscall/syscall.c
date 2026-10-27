@@ -1,6 +1,16 @@
 #include <sys/syscall.h>
+#include <os/smp.h>
+#include <asm/unistd.h>
 
 long (*syscall[NUM_SYSCALLS])();
+
+static int is_screen_syscall(uint64_t syscall_no)
+{
+    return syscall_no == SYSCALL_WRITE
+        || syscall_no == SYSCALL_CURSOR
+        || syscall_no == SYSCALL_REFLUSH
+        || syscall_no == SYSCALL_CLEAR;
+}
 
 void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
 {
@@ -19,6 +29,11 @@ void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
         regs->regs[10] = -1;
     }
     else {
+        int screen_call=is_screen_syscall(syscall_no);
+
+        if (screen_call){
+            unlock_kernel();
+        }
         long result = syscall[syscall_no](
             regs->regs[10],
             regs->regs[11],
@@ -27,6 +42,12 @@ void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
             regs->regs[14]
         );
 
+        if (screen_call){
+            lock_kernel();
+            if (current_running->kill_pending){
+                do_exit();
+            }
+        }
         regs->regs[10] = result;
     }
 
