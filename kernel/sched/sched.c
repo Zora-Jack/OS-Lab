@@ -417,25 +417,42 @@ long do_set_sche_workload(int workload)
     return 0;
 }
 
-void do_process_show(void){
-    printk("PID   STATUS   MASK   CPU\n");
-    for (int i=0;i<NUM_MAX_TASK;i++){
-        
+void do_process_show(void)
+{
+    int index = 0;
+    printk("[Process Table]:\n");
+    for (int i = 0; i < NUM_MAX_TASK; i++) {
         if (pcb[i].pid <= 0 || pcb[i].status == TASK_EXITED) {
             continue;
         }
-        if (pcb[i].status == TASK_RUNNING) {
-            printk("%d   %d   0x%x   %d\n",
-            pcb[i].pid,
-            pcb[i].status,
-            pcb[i].affinity_mask,
-            pcb[i].running_cpu);
-        } else {
-            printk("%d   %d   0x%x   -\n",
-            pcb[i].pid,
-            pcb[i].status,
-            pcb[i].affinity_mask);
+
+        const char *status;
+        switch (pcb[i].status) {
+        case TASK_RUNNING:
+            status = "RUNNING";
+            break;
+        case TASK_READY:
+            status = "READY";
+            break;
+        case TASK_BLOCKED:
+            status = "BLOCKED";
+            break;
+        default:
+            status = "UNKNOWN";
+            break;
         }
+
+        /* Match guidebook Fig. P3-8; only RUNNING tasks have a current CPU.
+         * This printk supports trailing space padding for %7s. */
+        if (pcb[i].status == TASK_RUNNING) {
+            printk("[%d] PID : %2d  STATUS : %7s mask: 0x%x Running on core %d\n",
+                   index, pcb[i].pid, status,
+                   pcb[i].affinity_mask, pcb[i].running_cpu);
+        } else {
+            printk("[%d] PID : %2d  STATUS : %7s mask: 0x%x\n",
+                   index, pcb[i].pid, status, pcb[i].affinity_mask);
+        }
+        index++;
     }
 }
 
