@@ -4,6 +4,9 @@
 #include <time.h>
 #include <assert.h>
 
+/* Temporary board diagnostics; set to 0 before throughput measurements. */
+#define PERF_DIAG 1
+
 int main(int argc, char *argv[])
 {
 #ifndef S_CORE
@@ -45,6 +48,11 @@ int main(int argc, char *argv[])
         sys_mutex_release(handle_lock);
         sys_sleep(next);
     }*/
+#if PERF_DIAG
+    sys_move_cursor(0, 16);
+    printf("[C] entered lock=%d cond=%d addr=%lx",
+           handle_lock, handle_cond, (unsigned long)num_staff);
+#endif
     uint64_t timebase = sys_get_timebase();
     uint64_t begin = sys_get_tick();
     uint64_t window_count = 0;
@@ -56,6 +64,10 @@ int main(int argc, char *argv[])
     uint64_t sample_id = 0;
     uint64_t average_rate = 0;
 
+#if PERF_DIAG
+    sys_move_cursor(0, 17);
+    printf("[C] hz=%lu begin=%lu", (unsigned long)timebase, (unsigned long)begin);
+#endif
     assert(timebase != 0);
 
     while (1)
@@ -77,6 +89,15 @@ int main(int argc, char *argv[])
 
         uint64_t now = sys_get_tick();
         uint64_t elapsed = now - begin;
+#if PERF_DIAG
+        if (total_count == 1 || total_count == 1024 || total_count == 65536)
+        {
+            sys_move_cursor(0, 18);
+            printf("[C] count=%lu tick=%lu dt=%lu          ",
+                   (unsigned long)total_count, (unsigned long)now,
+                   (unsigned long)elapsed);
+        }
+#endif
 
         if (elapsed >= timebase)
         {

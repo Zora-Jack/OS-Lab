@@ -13,14 +13,19 @@ mkdir -p perf-logs
 script -q -f -c 'make run-smp' perf-logs/biglock-qemu.log
 ```
 
-开发板先部署新镜像，再使用 minicom 的捕获功能（不要同时打开两个串口客户端）：
+开发板先部署新镜像，退出已有 minicom，再使用原始串口采集工具：
 
 ```bash
 mkdir -p perf-logs
-sudo minicom -D /dev/ttyUSB1 -C "$PWD/perf-logs/biglock-board.log"
+sudo python3 tools/board_capture.py --device /dev/ttyUSB1 \
+  --output "$PWD/perf-logs/biglock-board-raw-01.log"
 ```
 
-使用实际串口设备替换 /dev/ttyUSB1。每次测试使用新的日志文件。
+该工具只使用 Python 标准库，115200、8N1、无软硬件流控。按 Ctrl-] 退出。
+不要同时运行 minicom 或其他串口读取程序。工具拒绝覆盖已有日志。
+先启动采集，再复位开发板，从启动前开始记录；使用实际串口替换 /dev/ttyUSB1。
+普通 minicom -C 在当前环境会丢失 ANSI 定位序列，不能用于本解析器。
+
 两种环境启动 OS 后都执行：
 
 ```text
@@ -33,7 +38,7 @@ exec condition &
 exec fly &
 ```
 
-再运行至少 40 秒后退出 QEMU 或 minicom。日志应从启动前开始记录；
+再运行至少 40 秒后退出 QEMU 或按 Ctrl-] 退出板端采集。日志应从启动前开始记录；
 一次日志只运行一组 condition，启动 fly 后不要关闭它，也不要清屏或覆盖 PERF 行。
 脚本根据 shell 中的 exec fly & 自动区分阶段；须确认飞机确实启动成功。
 初始十秒窗口及启动飞机后的第一个窗口会被排除，避免启动与跨阶段样本影响。
@@ -45,7 +50,7 @@ exec fly &
 
 ```bash
 python3 tools/perf_log.py perf-logs/biglock-qemu.log --output perf-logs/biglock-qemu
-python3 tools/perf_log.py perf-logs/biglock-board.log --output perf-logs/biglock-board
+python3 tools/perf_log.py perf-logs/biglock-board-raw-01.log --output perf-logs/biglock-board
 ```
 
 输出 samples.csv 和 summary.log，包含每个窗口、两个阶段的加权平均速度、

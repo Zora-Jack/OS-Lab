@@ -4,6 +4,9 @@
 #include <time.h>
 #include <assert.h>
 
+/* Temporary board diagnostics; set to 0 before throughput measurements. */
+#define PERF_DIAG 1
+
 int main(int argc, char *argv[])
 {
 #ifndef S_CORE
@@ -19,6 +22,13 @@ int main(int argc, char *argv[])
     int * num_staff = (int *)(atoi(argv[4])); 
 
 
+#if PERF_DIAG
+    uint64_t diag_produced = 0;
+    sys_move_cursor(0, 14);
+    printf("[P] entered lock=%d cond=%d addr=%lx",
+           handle_lock, handle_cond, (unsigned long)num_staff);
+#endif
+
     while (1)
     {
         sys_mutex_acquire(handle_lock);
@@ -28,6 +38,14 @@ int main(int argc, char *argv[])
         sys_mutex_release(handle_lock);
 
         sys_condition_broadcast(handle_cond);
+#if PERF_DIAG
+        diag_produced++;
+        if (diag_produced == 1 || diag_produced == 1024 || diag_produced == 65536)
+        {
+            sys_move_cursor(0, 15);
+            printf("[P] produced=%lu          ", (unsigned long)diag_produced);
+        }
+#endif
     }
     // Set random seed
     /*srand(clock());

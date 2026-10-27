@@ -61,6 +61,10 @@ def main():
     parser.add_argument('--output', type=Path, default=Path('perf-results'))
     args = parser.parse_args()
     data = args.capture.read_bytes()
+    if b'\x1b[' not in data:
+        parser.error('Missing ANSI cursor sequences: this capture cannot reconstruct '
+                     'differential screen updates. Use tools/board_capture.py for board tests; '
+                     'ordinary minicom -C capture may remove these sequences.')
     print(f'Decoding {len(data) / 1048576:.1f} MiB...', file=sys.stderr, flush=True)
     started = time.monotonic()
     samples = extract(data)
