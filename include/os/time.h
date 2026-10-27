@@ -29,8 +29,8 @@
 #define INCLUDE_TIME_H_
 
 #include <type.h>
-
-#define TIMER_INTERVAL 20000
+#define TIMER_FRE 100
+#define TIMER_INTERVAL (time_base/TIMER_FRE)
 
 extern uint64_t time_base;
 extern uint64_t time_elapsed;

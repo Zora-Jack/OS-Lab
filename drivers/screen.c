@@ -5,6 +5,7 @@
 #include <os/irq.h>
 #include <os/kernel.h>
 #include <os/lock.h>
+#include <os/lock_mode.h>
 
 #define SCREEN_WIDTH    80
 #define SCREEN_HEIGHT   50
@@ -14,14 +15,32 @@
 #define SCREEN_LOC(x, y) ((y) * SCREEN_WIDTH + (x))
 
 /* screen buffer */
+#if SCREEN_LOCK_SPLIT
 static spin_lock_t screen_lock = {.status=UNLOCKED};
+#endif
+
+/* In biglock mode, callers already hold the kernel lock. Boot-time screen
+ * initialization happens before the secondary hart is released. */
+static void lock_screen(void)
+{
+#if SCREEN_LOCK_SPLIT
+    spin_lock_acquire(&screen_lock);
+#endif
+}
+
+static void unlock_screen(void)
+{
+#if SCREEN_LOCK_SPLIT
+    spin_lock_release(&screen_lock);
+#endif
+}
 static char new_screen[SCREEN_HEIGHT*SCREEN_WIDTH]={0};
 static char old_screen[SCREEN_HEIGHT*SCREEN_WIDTH]={0};
 static void screen_reflush_locked(void);
 static void screen_clear_locked(void);
 static void screen_write_ch_locked(char ch);
 /* cursor position */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 static void vt100_move_cursor(int x, int y)
 {
     // \033[y;xH
@@ -29,7 +48,7 @@ static void vt100_move_cursor(int x, int y)
 }
 
 /* clear screen */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 static void vt100_clear()
 {
     // \033[2J
@@ -37,7 +56,7 @@ static void vt100_clear()
 }
 
 /* hidden cursor */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 static void vt100_hidden_cursor()
 {
     // \033[?25l
@@ -45,7 +64,7 @@ static void vt100_hidden_cursor()
 }
 
 /* Move only the shell contents; old_screen still describes the terminal. */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 static void screen_scroll_shell(void)
 {
     for (int y = SHELL_TOP; y < SCREEN_HEIGHT - 1; y++) {
@@ -60,7 +79,7 @@ static void screen_scroll_shell(void)
 }
 
 /* Explicit newlines and automatic wrapping use the same boundaries. */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 static void screen_newline(void)
 {
     current_running->cursor_x = 0;
@@ -78,7 +97,7 @@ static void screen_newline(void)
 }
 
 /* write a char */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 void screen_write_ch_locked(char ch)
 {
     /* Never use an out-of-range PCB cursor to index the screen buffer. */
@@ -120,13 +139,13 @@ void screen_write_ch_locked(char ch)
 
 void init_screen(void)
 {
-    spin_lock_acquire(&screen_lock);
+    lock_screen();
     vt100_hidden_cursor();
     screen_clear_locked();
-    spin_lock_release(&screen_lock);
+    unlock_screen();
 }
 
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 void screen_clear_locked(void)
 {
     int i, j;
@@ -145,14 +164,14 @@ void screen_clear_locked(void)
 }
 
 void screen_clear(void){
-    spin_lock_acquire(&screen_lock);
+    lock_screen();
     screen_clear_locked();
-    spin_lock_release(&screen_lock);
+    unlock_screen();
 }
 
 void screen_move_cursor(int x, int y)
 {
-    spin_lock_acquire(&screen_lock);
+    lock_screen();
     if (x >= SCREEN_WIDTH)
         x = SCREEN_WIDTH - 1;
     else if (x < 0)
@@ -164,14 +183,14 @@ void screen_move_cursor(int x, int y)
     current_running->cursor_x = x;
     current_running->cursor_y = y;
     vt100_move_cursor(x + 1, y + 1);
-    spin_lock_release(&screen_lock);
+    unlock_screen();
 }
 
 
 
 void screen_write(char *buff)
 {
-    spin_lock_acquire(&screen_lock);
+    lock_screen();
     int i = 0;
     int l = strlen(buff);
 
@@ -179,7 +198,7 @@ void screen_write(char *buff)
     {
         screen_write_ch_locked(buff[i]);
     }
-    spin_lock_release(&screen_lock);
+    unlock_screen();
 }
 
 /*
@@ -188,7 +207,7 @@ void screen_write(char *buff)
  * the fact that in order to speed up printing, we only refresh
  * the characters that have been modified since this time.
  */
-/* Caller must hold screen_lock. */
+/* Caller must hold the screen protection (screen_lock or kernel lock). */
 void screen_reflush_locked(void)
 {
     int i, j;
@@ -213,7 +232,7 @@ void screen_reflush_locked(void)
 }
 
 void screen_reflush(void){
-    spin_lock_acquire(&screen_lock);
+    lock_screen();
     screen_reflush_locked();
-    spin_lock_release(&screen_lock);
+    unlock_screen();
 }

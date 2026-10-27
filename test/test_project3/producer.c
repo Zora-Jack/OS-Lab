@@ -4,8 +4,8 @@
 #include <time.h>
 #include <assert.h>
 
-/* Temporary board diagnostics; set to 0 before throughput measurements. */
-#define PERF_DIAG 1
+/* Normal throughput measurements: temporary diagnostics disabled. */
+#define PERF_DIAG 0
 
 int main(int argc, char *argv[])
 {

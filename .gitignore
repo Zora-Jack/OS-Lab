@@ -1,3 +1,7 @@
 # Local performance captures and generated reports
 /perf-logs/
 /perf-results/
+
+# Task 5 lock-mode comparison images
+/build-task5-biglock/
+/build-task5-split/

@@ -10,7 +10,7 @@ consumer 每秒显示瞬时速度，每十秒显示一次 avg10s 和 PERF 统计
 
 ```bash
 mkdir -p perf-logs
-script -q -f -c 'make run-smp' perf-logs/biglock-qemu.log
+script -q -f -c 'bash tools/task5.sh run biglock' perf-logs/biglock-qemu.log
 ```
 
 开发板先部署新镜像，退出已有 minicom，再使用原始串口采集工具：
@@ -46,12 +46,8 @@ exec fly &
 
 ## 生成报告
 
-在已有 Python 环境安装 pyte（例如 pip install --user pyte），运行：
-
-```bash
-python3 tools/perf_log.py perf-logs/biglock-qemu.log --output perf-logs/biglock-qemu
-python3 tools/perf_log.py perf-logs/biglock-board-raw-01.log --output perf-logs/biglock-board
-```
+无需虚拟环境的依赖安装、单锁和双锁日志解析命令见
+[Task 5：解析单锁和双锁日志](task5.md#解析单锁和双锁日志)。
 
 输出 samples.csv 和 summary.log，包含每个窗口、两个阶段的加权平均速度、
 速度保留比例及下降比例。细粒度锁版本用不同文件名记录，并使用相同测试配置。

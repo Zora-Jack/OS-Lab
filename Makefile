@@ -4,6 +4,16 @@
 
 PROJECT_IDX	= 3
 
+# biglock: kernel lock protects screen too; split: independent screen lock.
+LOCK_MODE ?= split
+ifeq ($(LOCK_MODE),biglock)
+SCREEN_LOCK_SPLIT := 0
+else ifeq ($(LOCK_MODE),split)
+SCREEN_LOCK_SPLIT := 1
+else
+$(error LOCK_MODE must be biglock or split)
+endif
+
 # -----------------------------------------------------------------------
 # Host Linux Variables
 # -----------------------------------------------------------------------
@@ -41,7 +51,7 @@ BOOT_INCLUDE    = -I$(DIR_ARCH)/include
 BOOT_CFLAGS     = $(CFLAGS) $(BOOT_INCLUDE) -Wl,--defsym=TEXT_START=$(BOOTLOADER_ENTRYPOINT) -T riscv.lds
 
 KERNEL_INCLUDE  = -I$(DIR_ARCH)/include -Iinclude -Idrivers
-KERNEL_CFLAGS   = $(CFLAGS) $(KERNEL_INCLUDE) -Wl,--defsym=TEXT_START=$(KERNEL_ENTRYPOINT) -T riscv.lds
+KERNEL_CFLAGS   = $(CFLAGS) $(KERNEL_INCLUDE) -DSCREEN_LOCK_SPLIT=$(SCREEN_LOCK_SPLIT) -Wl,--defsym=TEXT_START=$(KERNEL_ENTRYPOINT) -T riscv.lds
 
 USER_INCLUDE    = -I$(DIR_TINYLIBC)/include
 USER_CFLAGS     = $(CFLAGS) $(USER_INCLUDE)
@@ -171,7 +181,16 @@ $(ELF_BOOT) $(ELF_MAIN) $(OBJ_CRT0) $(OBJ_LIBC) $(LIB_TINYC) $(ELF_USER) $(ELF_C
 $(ELF_BOOT): $(SRC_BOOT) riscv.lds
 	$(CC) $(BOOT_CFLAGS) -o $@ $(SRC_BOOT) -e main
 
-$(ELF_MAIN): $(SRC_MAIN) riscv.lds
+# Track mode switches even when a caller explicitly reuses a build directory.
+.PHONY: FORCE_LOCK_CONFIG
+FORCE_LOCK_CONFIG:
+
+$(DIR_BUILD)/.lock-mode: FORCE_LOCK_CONFIG | dirs
+	@printf '%s\n' '$(LOCK_MODE)' > $@.tmp
+	@cmp -s $@.tmp $@ || cp $@.tmp $@
+	@rm -f $@.tmp
+
+$(ELF_MAIN): $(SRC_MAIN) riscv.lds $(DIR_BUILD)/.lock-mode $(wildcard include/os/*.h)
 	$(CC) $(KERNEL_CFLAGS) -o $@ $(SRC_MAIN)
 
 $(OBJ_CRT0): $(SRC_CRT0)

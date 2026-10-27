@@ -1,3 +1,4 @@
+#include <os/lock_mode.h>
 #include <common.h>
 #include <asm.h>
 #include <asm/unistd.h>
@@ -219,7 +220,11 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         init_screen();
         printk("> [INIT] SCREEN initialization succeeded.\n");
 
-        printv("[SMP] hart %lu initialization finished.\r\n",hartid);
+        /* After init_screen, route text through the screen buffers so that
+         * differential refresh can erase it when tests reuse these rows. */
+        printk("[SMP] hart %lu initialization finished.\n",hartid);
+        printk("[LOCK] mode=%s\n",
+               SCREEN_LOCK_SPLIT ? "split (kernel + screen)" : "biglock (kernel only)");
         wakeup_other_hart();
     }
     else{
