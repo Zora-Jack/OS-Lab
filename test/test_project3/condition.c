@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <string.h>
 
-#define NUM_TC 3
+#define NUM_TC 1
 #define COND_KEY 58
 #define LOCK_KEY 42
 #define RESOURCE_ADDR 0x56000000

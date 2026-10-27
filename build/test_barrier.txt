@@ -1,0 +1,2241 @@
+
+build/test_barrier:     file format elf64-littleriscv
+
+
+Disassembly of section .text:
+
+00000000520d0000 <_start>:
+    520d0000:	1141                	addi	sp,sp,-16
+    520d0002:	e006                	sd	ra,0(sp)
+    520d0004:	042000ef          	jal	520d0046 <main>
+    520d0008:	2f4010ef          	jal	520d12fc <sys_exit>
+
+00000000520d000c <loop>:
+    520d000c:	10500073          	wfi
+    520d0010:	bff5                	j	520d000c <loop>
+
+00000000520d0012 <_panic>:
+    520d0012:	7179                	addi	sp,sp,-48
+    520d0014:	f406                	sd	ra,40(sp)
+    520d0016:	f022                	sd	s0,32(sp)
+    520d0018:	1800                	addi	s0,sp,48
+    520d001a:	fea43423          	sd	a0,-24(s0)
+    520d001e:	87ae                	mv	a5,a1
+    520d0020:	fcc43c23          	sd	a2,-40(s0)
+    520d0024:	fef42223          	sw	a5,-28(s0)
+    520d0028:	fe442783          	lw	a5,-28(s0)
+    520d002c:	86be                	mv	a3,a5
+    520d002e:	fe843603          	ld	a2,-24(s0)
+    520d0032:	fd843583          	ld	a1,-40(s0)
+    520d0036:	00001517          	auipc	a0,0x1
+    520d003a:	78a50513          	addi	a0,a0,1930 # 520d17c0 <clock+0x1e>
+    520d003e:	369000ef          	jal	520d0ba6 <printf>
+    520d0042:	0001                	nop
+    520d0044:	bffd                	j	520d0042 <_panic+0x30>
+
+00000000520d0046 <main>:
+    520d0046:	7179                	addi	sp,sp,-48
+    520d0048:	f406                	sd	ra,40(sp)
+    520d004a:	f022                	sd	s0,32(sp)
+    520d004c:	1800                	addi	s0,sp,48
+    520d004e:	87aa                	mv	a5,a0
+    520d0050:	fcb43823          	sd	a1,-48(s0)
+    520d0054:	fcf42e23          	sw	a5,-36(s0)
+    520d0058:	fdc42783          	lw	a5,-36(s0)
+    520d005c:	0007871b          	sext.w	a4,a5
+    520d0060:	4789                	li	a5,2
+    520d0062:	00e7cd63          	blt	a5,a4,520d007c <main+0x36>
+    520d0066:	00002617          	auipc	a2,0x2
+    520d006a:	41a60613          	addi	a2,a2,1050 # 520d2480 <__FUNCTION__.0>
+    520d006e:	45c1                	li	a1,16
+    520d0070:	00001517          	auipc	a0,0x1
+    520d0074:	77850513          	addi	a0,a0,1912 # 520d17e8 <clock+0x46>
+    520d0078:	f9bff0ef          	jal	520d0012 <_panic>
+    520d007c:	fd043783          	ld	a5,-48(s0)
+    520d0080:	07a1                	addi	a5,a5,8
+    520d0082:	639c                	ld	a5,0(a5)
+    520d0084:	853e                	mv	a0,a5
+    520d0086:	3a8000ef          	jal	520d042e <atoi>
+    520d008a:	87aa                	mv	a5,a0
+    520d008c:	fef42423          	sw	a5,-24(s0)
+    520d0090:	fd043783          	ld	a5,-48(s0)
+    520d0094:	07c1                	addi	a5,a5,16
+    520d0096:	639c                	ld	a5,0(a5)
+    520d0098:	853e                	mv	a0,a5
+    520d009a:	394000ef          	jal	520d042e <atoi>
+    520d009e:	87aa                	mv	a5,a0
+    520d00a0:	fef42223          	sw	a5,-28(s0)
+    520d00a4:	6fe010ef          	jal	520d17a2 <clock>
+    520d00a8:	87aa                	mv	a5,a0
+    520d00aa:	2781                	sext.w	a5,a5
+    520d00ac:	853e                	mv	a0,a5
+    520d00ae:	351000ef          	jal	520d0bfe <srand>
+    520d00b2:	fe042623          	sw	zero,-20(s0)
+    520d00b6:	a851                	j	520d014a <main+0x104>
+    520d00b8:	36d000ef          	jal	520d0c24 <rand>
+    520d00bc:	87aa                	mv	a5,a0
+    520d00be:	0007869b          	sext.w	a3,a5
+    520d00c2:	55555737          	lui	a4,0x55555
+    520d00c6:	55670713          	addi	a4,a4,1366 # 55555556 <__BSS_END__+0x34830be>
+    520d00ca:	02e68733          	mul	a4,a3,a4
+    520d00ce:	9301                	srli	a4,a4,0x20
+    520d00d0:	41f7d69b          	sraiw	a3,a5,0x1f
+    520d00d4:	9f15                	subw	a4,a4,a3
+    520d00d6:	86ba                	mv	a3,a4
+    520d00d8:	8736                	mv	a4,a3
+    520d00da:	0017171b          	slliw	a4,a4,0x1
+    520d00de:	9f35                	addw	a4,a4,a3
+    520d00e0:	9f99                	subw	a5,a5,a4
+    520d00e2:	2781                	sext.w	a5,a5
+    520d00e4:	2785                	addiw	a5,a5,1
+    520d00e6:	fef42023          	sw	a5,-32(s0)
+    520d00ea:	fe842783          	lw	a5,-24(s0)
+    520d00ee:	85be                	mv	a1,a5
+    520d00f0:	4501                	li	a0,0
+    520d00f2:	02c010ef          	jal	520d111e <sys_move_cursor>
+    520d00f6:	fec42783          	lw	a5,-20(s0)
+    520d00fa:	85be                	mv	a1,a5
+    520d00fc:	00001517          	auipc	a0,0x1
+    520d0100:	71450513          	addi	a0,a0,1812 # 520d1810 <clock+0x6e>
+    520d0104:	2a3000ef          	jal	520d0ba6 <printf>
+    520d0108:	fe442783          	lw	a5,-28(s0)
+    520d010c:	853e                	mv	a0,a5
+    520d010e:	336010ef          	jal	520d1444 <sys_barrier_wait>
+    520d0112:	fe842783          	lw	a5,-24(s0)
+    520d0116:	85be                	mv	a1,a5
+    520d0118:	4501                	li	a0,0
+    520d011a:	004010ef          	jal	520d111e <sys_move_cursor>
+    520d011e:	fe042703          	lw	a4,-32(s0)
+    520d0122:	fec42783          	lw	a5,-20(s0)
+    520d0126:	863a                	mv	a2,a4
+    520d0128:	85be                	mv	a1,a5
+    520d012a:	00001517          	auipc	a0,0x1
+    520d012e:	71650513          	addi	a0,a0,1814 # 520d1840 <clock+0x9e>
+    520d0132:	275000ef          	jal	520d0ba6 <printf>
+    520d0136:	fe042783          	lw	a5,-32(s0)
+    520d013a:	853e                	mv	a0,a5
+    520d013c:	130010ef          	jal	520d126c <sys_sleep>
+    520d0140:	fec42783          	lw	a5,-20(s0)
+    520d0144:	2785                	addiw	a5,a5,1
+    520d0146:	fef42623          	sw	a5,-20(s0)
+    520d014a:	fec42783          	lw	a5,-20(s0)
+    520d014e:	0007871b          	sext.w	a4,a5
+    520d0152:	47a5                	li	a5,9
+    520d0154:	f6e7d2e3          	bge	a5,a4,520d00b8 <main+0x72>
+    520d0158:	4781                	li	a5,0
+    520d015a:	853e                	mv	a0,a5
+    520d015c:	70a2                	ld	ra,40(sp)
+    520d015e:	7402                	ld	s0,32(sp)
+    520d0160:	6145                	addi	sp,sp,48
+    520d0162:	8082                	ret
+
+00000000520d0164 <isdigit>:
+    520d0164:	1101                	addi	sp,sp,-32
+    520d0166:	ec06                	sd	ra,24(sp)
+    520d0168:	e822                	sd	s0,16(sp)
+    520d016a:	1000                	addi	s0,sp,32
+    520d016c:	87aa                	mv	a5,a0
+    520d016e:	fef42623          	sw	a5,-20(s0)
+    520d0172:	fec42783          	lw	a5,-20(s0)
+    520d0176:	0007871b          	sext.w	a4,a5
+    520d017a:	02f00793          	li	a5,47
+    520d017e:	00e7dc63          	bge	a5,a4,520d0196 <isdigit+0x32>
+    520d0182:	fec42783          	lw	a5,-20(s0)
+    520d0186:	0007871b          	sext.w	a4,a5
+    520d018a:	03900793          	li	a5,57
+    520d018e:	00e7c463          	blt	a5,a4,520d0196 <isdigit+0x32>
+    520d0192:	4785                	li	a5,1
+    520d0194:	a011                	j	520d0198 <isdigit+0x34>
+    520d0196:	4781                	li	a5,0
+    520d0198:	853e                	mv	a0,a5
+    520d019a:	60e2                	ld	ra,24(sp)
+    520d019c:	6442                	ld	s0,16(sp)
+    520d019e:	6105                	addi	sp,sp,32
+    520d01a0:	8082                	ret
+
+00000000520d01a2 <isspace>:
+    520d01a2:	1101                	addi	sp,sp,-32
+    520d01a4:	ec06                	sd	ra,24(sp)
+    520d01a6:	e822                	sd	s0,16(sp)
+    520d01a8:	1000                	addi	s0,sp,32
+    520d01aa:	87aa                	mv	a5,a0
+    520d01ac:	fef42623          	sw	a5,-20(s0)
+    520d01b0:	fec42783          	lw	a5,-20(s0)
+    520d01b4:	0007871b          	sext.w	a4,a5
+    520d01b8:	02000793          	li	a5,32
+    520d01bc:	04f70563          	beq	a4,a5,520d0206 <isspace+0x64>
+    520d01c0:	fec42783          	lw	a5,-20(s0)
+    520d01c4:	0007871b          	sext.w	a4,a5
+    520d01c8:	47a5                	li	a5,9
+    520d01ca:	02f70e63          	beq	a4,a5,520d0206 <isspace+0x64>
+    520d01ce:	fec42783          	lw	a5,-20(s0)
+    520d01d2:	0007871b          	sext.w	a4,a5
+    520d01d6:	47a9                	li	a5,10
+    520d01d8:	02f70763          	beq	a4,a5,520d0206 <isspace+0x64>
+    520d01dc:	fec42783          	lw	a5,-20(s0)
+    520d01e0:	0007871b          	sext.w	a4,a5
+    520d01e4:	47ad                	li	a5,11
+    520d01e6:	02f70063          	beq	a4,a5,520d0206 <isspace+0x64>
+    520d01ea:	fec42783          	lw	a5,-20(s0)
+    520d01ee:	0007871b          	sext.w	a4,a5
+    520d01f2:	47b1                	li	a5,12
+    520d01f4:	00f70963          	beq	a4,a5,520d0206 <isspace+0x64>
+    520d01f8:	fec42783          	lw	a5,-20(s0)
+    520d01fc:	0007871b          	sext.w	a4,a5
+    520d0200:	47b5                	li	a5,13
+    520d0202:	00f71463          	bne	a4,a5,520d020a <isspace+0x68>
+    520d0206:	4785                	li	a5,1
+    520d0208:	a011                	j	520d020c <isspace+0x6a>
+    520d020a:	4781                	li	a5,0
+    520d020c:	853e                	mv	a0,a5
+    520d020e:	60e2                	ld	ra,24(sp)
+    520d0210:	6442                	ld	s0,16(sp)
+    520d0212:	6105                	addi	sp,sp,32
+    520d0214:	8082                	ret
+
+00000000520d0216 <atol>:
+    520d0216:	7179                	addi	sp,sp,-48
+    520d0218:	f406                	sd	ra,40(sp)
+    520d021a:	f022                	sd	s0,32(sp)
+    520d021c:	1800                	addi	s0,sp,48
+    520d021e:	fca43c23          	sd	a0,-40(s0)
+    520d0222:	fe043423          	sd	zero,-24(s0)
+    520d0226:	fe042223          	sw	zero,-28(s0)
+    520d022a:	47a9                	li	a5,10
+    520d022c:	fef42023          	sw	a5,-32(s0)
+    520d0230:	fd843783          	ld	a5,-40(s0)
+    520d0234:	e399                	bnez	a5,520d023a <atol+0x24>
+    520d0236:	4781                	li	a5,0
+    520d0238:	a2f5                	j	520d0424 <atol+0x20e>
+    520d023a:	0001                	nop
+    520d023c:	fd843783          	ld	a5,-40(s0)
+    520d0240:	0007c783          	lbu	a5,0(a5)
+    520d0244:	2781                	sext.w	a5,a5
+    520d0246:	853e                	mv	a0,a5
+    520d0248:	f5bff0ef          	jal	520d01a2 <isspace>
+    520d024c:	87aa                	mv	a5,a0
+    520d024e:	f7fd                	bnez	a5,520d023c <atol+0x26>
+    520d0250:	fd843783          	ld	a5,-40(s0)
+    520d0254:	0007c783          	lbu	a5,0(a5)
+    520d0258:	873e                	mv	a4,a5
+    520d025a:	02b00793          	li	a5,43
+    520d025e:	00f71a63          	bne	a4,a5,520d0272 <atol+0x5c>
+    520d0262:	fe042223          	sw	zero,-28(s0)
+    520d0266:	fd843783          	ld	a5,-40(s0)
+    520d026a:	0785                	addi	a5,a5,1
+    520d026c:	fcf43c23          	sd	a5,-40(s0)
+    520d0270:	a091                	j	520d02b4 <atol+0x9e>
+    520d0272:	fd843783          	ld	a5,-40(s0)
+    520d0276:	0007c783          	lbu	a5,0(a5)
+    520d027a:	873e                	mv	a4,a5
+    520d027c:	02d00793          	li	a5,45
+    520d0280:	00f71b63          	bne	a4,a5,520d0296 <atol+0x80>
+    520d0284:	4785                	li	a5,1
+    520d0286:	fef42223          	sw	a5,-28(s0)
+    520d028a:	fd843783          	ld	a5,-40(s0)
+    520d028e:	0785                	addi	a5,a5,1
+    520d0290:	fcf43c23          	sd	a5,-40(s0)
+    520d0294:	a005                	j	520d02b4 <atol+0x9e>
+    520d0296:	fd843783          	ld	a5,-40(s0)
+    520d029a:	0007c783          	lbu	a5,0(a5)
+    520d029e:	2781                	sext.w	a5,a5
+    520d02a0:	853e                	mv	a0,a5
+    520d02a2:	ec3ff0ef          	jal	520d0164 <isdigit>
+    520d02a6:	87aa                	mv	a5,a0
+    520d02a8:	c781                	beqz	a5,520d02b0 <atol+0x9a>
+    520d02aa:	fe042223          	sw	zero,-28(s0)
+    520d02ae:	a019                	j	520d02b4 <atol+0x9e>
+    520d02b0:	4781                	li	a5,0
+    520d02b2:	aa8d                	j	520d0424 <atol+0x20e>
+    520d02b4:	fd843783          	ld	a5,-40(s0)
+    520d02b8:	0007c783          	lbu	a5,0(a5)
+    520d02bc:	873e                	mv	a4,a5
+    520d02be:	03000793          	li	a5,48
+    520d02c2:	00f71c63          	bne	a4,a5,520d02da <atol+0xc4>
+    520d02c6:	fd843783          	ld	a5,-40(s0)
+    520d02ca:	0785                	addi	a5,a5,1
+    520d02cc:	0007c783          	lbu	a5,0(a5)
+    520d02d0:	873e                	mv	a4,a5
+    520d02d2:	07800793          	li	a5,120
+    520d02d6:	02f70563          	beq	a4,a5,520d0300 <atol+0xea>
+    520d02da:	fd843783          	ld	a5,-40(s0)
+    520d02de:	0007c783          	lbu	a5,0(a5)
+    520d02e2:	873e                	mv	a4,a5
+    520d02e4:	03000793          	li	a5,48
+    520d02e8:	10f71e63          	bne	a4,a5,520d0404 <atol+0x1ee>
+    520d02ec:	fd843783          	ld	a5,-40(s0)
+    520d02f0:	0785                	addi	a5,a5,1
+    520d02f2:	0007c783          	lbu	a5,0(a5)
+    520d02f6:	873e                	mv	a4,a5
+    520d02f8:	05800793          	li	a5,88
+    520d02fc:	10f71463          	bne	a4,a5,520d0404 <atol+0x1ee>
+    520d0300:	47c1                	li	a5,16
+    520d0302:	fef42023          	sw	a5,-32(s0)
+    520d0306:	fd843783          	ld	a5,-40(s0)
+    520d030a:	0785                	addi	a5,a5,1
+    520d030c:	fcf43c23          	sd	a5,-40(s0)
+    520d0310:	fd843783          	ld	a5,-40(s0)
+    520d0314:	0785                	addi	a5,a5,1
+    520d0316:	fcf43c23          	sd	a5,-40(s0)
+    520d031a:	a0ed                	j	520d0404 <atol+0x1ee>
+    520d031c:	fd843783          	ld	a5,-40(s0)
+    520d0320:	0007c783          	lbu	a5,0(a5)
+    520d0324:	2781                	sext.w	a5,a5
+    520d0326:	853e                	mv	a0,a5
+    520d0328:	e3dff0ef          	jal	520d0164 <isdigit>
+    520d032c:	87aa                	mv	a5,a0
+    520d032e:	c39d                	beqz	a5,520d0354 <atol+0x13e>
+    520d0330:	fe042703          	lw	a4,-32(s0)
+    520d0334:	fe843783          	ld	a5,-24(s0)
+    520d0338:	02f707b3          	mul	a5,a4,a5
+    520d033c:	fd843703          	ld	a4,-40(s0)
+    520d0340:	00074703          	lbu	a4,0(a4)
+    520d0344:	2701                	sext.w	a4,a4
+    520d0346:	fd07071b          	addiw	a4,a4,-48
+    520d034a:	2701                	sext.w	a4,a4
+    520d034c:	97ba                	add	a5,a5,a4
+    520d034e:	fef43423          	sd	a5,-24(s0)
+    520d0352:	a065                	j	520d03fa <atol+0x1e4>
+    520d0354:	fe042783          	lw	a5,-32(s0)
+    520d0358:	0007871b          	sext.w	a4,a5
+    520d035c:	47c1                	li	a5,16
+    520d035e:	08f71c63          	bne	a4,a5,520d03f6 <atol+0x1e0>
+    520d0362:	fd843783          	ld	a5,-40(s0)
+    520d0366:	0007c783          	lbu	a5,0(a5)
+    520d036a:	873e                	mv	a4,a5
+    520d036c:	06000793          	li	a5,96
+    520d0370:	02e7fd63          	bgeu	a5,a4,520d03aa <atol+0x194>
+    520d0374:	fd843783          	ld	a5,-40(s0)
+    520d0378:	0007c783          	lbu	a5,0(a5)
+    520d037c:	873e                	mv	a4,a5
+    520d037e:	06600793          	li	a5,102
+    520d0382:	02e7e463          	bltu	a5,a4,520d03aa <atol+0x194>
+    520d0386:	fe042703          	lw	a4,-32(s0)
+    520d038a:	fe843783          	ld	a5,-24(s0)
+    520d038e:	02f707b3          	mul	a5,a4,a5
+    520d0392:	fd843703          	ld	a4,-40(s0)
+    520d0396:	00074703          	lbu	a4,0(a4)
+    520d039a:	2701                	sext.w	a4,a4
+    520d039c:	fa97071b          	addiw	a4,a4,-87
+    520d03a0:	2701                	sext.w	a4,a4
+    520d03a2:	97ba                	add	a5,a5,a4
+    520d03a4:	fef43423          	sd	a5,-24(s0)
+    520d03a8:	a889                	j	520d03fa <atol+0x1e4>
+    520d03aa:	fd843783          	ld	a5,-40(s0)
+    520d03ae:	0007c783          	lbu	a5,0(a5)
+    520d03b2:	873e                	mv	a4,a5
+    520d03b4:	04000793          	li	a5,64
+    520d03b8:	02e7fd63          	bgeu	a5,a4,520d03f2 <atol+0x1dc>
+    520d03bc:	fd843783          	ld	a5,-40(s0)
+    520d03c0:	0007c783          	lbu	a5,0(a5)
+    520d03c4:	873e                	mv	a4,a5
+    520d03c6:	04600793          	li	a5,70
+    520d03ca:	02e7e463          	bltu	a5,a4,520d03f2 <atol+0x1dc>
+    520d03ce:	fe042703          	lw	a4,-32(s0)
+    520d03d2:	fe843783          	ld	a5,-24(s0)
+    520d03d6:	02f707b3          	mul	a5,a4,a5
+    520d03da:	fd843703          	ld	a4,-40(s0)
+    520d03de:	00074703          	lbu	a4,0(a4)
+    520d03e2:	2701                	sext.w	a4,a4
+    520d03e4:	fc97071b          	addiw	a4,a4,-55
+    520d03e8:	2701                	sext.w	a4,a4
+    520d03ea:	97ba                	add	a5,a5,a4
+    520d03ec:	fef43423          	sd	a5,-24(s0)
+    520d03f0:	a029                	j	520d03fa <atol+0x1e4>
+    520d03f2:	4781                	li	a5,0
+    520d03f4:	a805                	j	520d0424 <atol+0x20e>
+    520d03f6:	4781                	li	a5,0
+    520d03f8:	a035                	j	520d0424 <atol+0x20e>
+    520d03fa:	fd843783          	ld	a5,-40(s0)
+    520d03fe:	0785                	addi	a5,a5,1
+    520d0400:	fcf43c23          	sd	a5,-40(s0)
+    520d0404:	fd843783          	ld	a5,-40(s0)
+    520d0408:	0007c783          	lbu	a5,0(a5)
+    520d040c:	fb81                	bnez	a5,520d031c <atol+0x106>
+    520d040e:	fe442783          	lw	a5,-28(s0)
+    520d0412:	2781                	sext.w	a5,a5
+    520d0414:	c791                	beqz	a5,520d0420 <atol+0x20a>
+    520d0416:	fe843783          	ld	a5,-24(s0)
+    520d041a:	40f007b3          	neg	a5,a5
+    520d041e:	a019                	j	520d0424 <atol+0x20e>
+    520d0420:	fe843783          	ld	a5,-24(s0)
+    520d0424:	853e                	mv	a0,a5
+    520d0426:	70a2                	ld	ra,40(sp)
+    520d0428:	7402                	ld	s0,32(sp)
+    520d042a:	6145                	addi	sp,sp,48
+    520d042c:	8082                	ret
+
+00000000520d042e <atoi>:
+    520d042e:	1101                	addi	sp,sp,-32
+    520d0430:	ec06                	sd	ra,24(sp)
+    520d0432:	e822                	sd	s0,16(sp)
+    520d0434:	1000                	addi	s0,sp,32
+    520d0436:	fea43423          	sd	a0,-24(s0)
+    520d043a:	fe843503          	ld	a0,-24(s0)
+    520d043e:	dd9ff0ef          	jal	520d0216 <atol>
+    520d0442:	87aa                	mv	a5,a0
+    520d0444:	2781                	sext.w	a5,a5
+    520d0446:	853e                	mv	a0,a5
+    520d0448:	60e2                	ld	ra,24(sp)
+    520d044a:	6442                	ld	s0,16(sp)
+    520d044c:	6105                	addi	sp,sp,32
+    520d044e:	8082                	ret
+
+00000000520d0450 <mini_itoa>:
+    520d0450:	715d                	addi	sp,sp,-80
+    520d0452:	e486                	sd	ra,72(sp)
+    520d0454:	e0a2                	sd	s0,64(sp)
+    520d0456:	0880                	addi	s0,sp,80
+    520d0458:	fca43423          	sd	a0,-56(s0)
+    520d045c:	fae43823          	sd	a4,-80(s0)
+    520d0460:	873e                	mv	a4,a5
+    520d0462:	87ae                	mv	a5,a1
+    520d0464:	fcf42223          	sw	a5,-60(s0)
+    520d0468:	87b2                	mv	a5,a2
+    520d046a:	fcf42023          	sw	a5,-64(s0)
+    520d046e:	87b6                	mv	a5,a3
+    520d0470:	faf42e23          	sw	a5,-68(s0)
+    520d0474:	87ba                	mv	a5,a4
+    520d0476:	faf42c23          	sw	a5,-72(s0)
+    520d047a:	fb043783          	ld	a5,-80(s0)
+    520d047e:	fef43423          	sd	a5,-24(s0)
+    520d0482:	fe042223          	sw	zero,-28(s0)
+    520d0486:	fc442783          	lw	a5,-60(s0)
+    520d048a:	0007871b          	sext.w	a4,a5
+    520d048e:	47c1                	li	a5,16
+    520d0490:	00e7f463          	bgeu	a5,a4,520d0498 <mini_itoa+0x48>
+    520d0494:	4781                	li	a5,0
+    520d0496:	a265                	j	520d063e <mini_itoa+0x1ee>
+    520d0498:	fc843783          	ld	a5,-56(s0)
+    520d049c:	0007df63          	bgez	a5,520d04ba <mini_itoa+0x6a>
+    520d04a0:	fbc42783          	lw	a5,-68(s0)
+    520d04a4:	2781                	sext.w	a5,a5
+    520d04a6:	eb91                	bnez	a5,520d04ba <mini_itoa+0x6a>
+    520d04a8:	4785                	li	a5,1
+    520d04aa:	fef42223          	sw	a5,-28(s0)
+    520d04ae:	fc843783          	ld	a5,-56(s0)
+    520d04b2:	40f007b3          	neg	a5,a5
+    520d04b6:	fcf43423          	sd	a5,-56(s0)
+    520d04ba:	fc446783          	lwu	a5,-60(s0)
+    520d04be:	fc843703          	ld	a4,-56(s0)
+    520d04c2:	02f767b3          	rem	a5,a4,a5
+    520d04c6:	fcf42e23          	sw	a5,-36(s0)
+    520d04ca:	fdc42783          	lw	a5,-36(s0)
+    520d04ce:	0007871b          	sext.w	a4,a5
+    520d04d2:	47a5                	li	a5,9
+    520d04d4:	00e7cb63          	blt	a5,a4,520d04ea <mini_itoa+0x9a>
+    520d04d8:	fdc42783          	lw	a5,-36(s0)
+    520d04dc:	0ff7f793          	zext.b	a5,a5
+    520d04e0:	0307879b          	addiw	a5,a5,48
+    520d04e4:	0ff7f713          	zext.b	a4,a5
+    520d04e8:	a025                	j	520d0510 <mini_itoa+0xc0>
+    520d04ea:	fc042783          	lw	a5,-64(s0)
+    520d04ee:	2781                	sext.w	a5,a5
+    520d04f0:	c781                	beqz	a5,520d04f8 <mini_itoa+0xa8>
+    520d04f2:	04100793          	li	a5,65
+    520d04f6:	a019                	j	520d04fc <mini_itoa+0xac>
+    520d04f8:	06100793          	li	a5,97
+    520d04fc:	fdc42703          	lw	a4,-36(s0)
+    520d0500:	0ff77713          	zext.b	a4,a4
+    520d0504:	9fb9                	addw	a5,a5,a4
+    520d0506:	0ff7f793          	zext.b	a5,a5
+    520d050a:	37d9                	addiw	a5,a5,-10
+    520d050c:	0ff7f713          	zext.b	a4,a5
+    520d0510:	fe843783          	ld	a5,-24(s0)
+    520d0514:	00178693          	addi	a3,a5,1
+    520d0518:	fed43423          	sd	a3,-24(s0)
+    520d051c:	00e78023          	sb	a4,0(a5)
+    520d0520:	fc446783          	lwu	a5,-60(s0)
+    520d0524:	fc843703          	ld	a4,-56(s0)
+    520d0528:	02f747b3          	div	a5,a4,a5
+    520d052c:	fcf43423          	sd	a5,-56(s0)
+    520d0530:	fc843783          	ld	a5,-56(s0)
+    520d0534:	f8f043e3          	bgtz	a5,520d04ba <mini_itoa+0x6a>
+    520d0538:	fe843703          	ld	a4,-24(s0)
+    520d053c:	fb043783          	ld	a5,-80(s0)
+    520d0540:	40f707b3          	sub	a5,a4,a5
+    520d0544:	fef42023          	sw	a5,-32(s0)
+    520d0548:	a005                	j	520d0568 <mini_itoa+0x118>
+    520d054a:	fe843783          	ld	a5,-24(s0)
+    520d054e:	00178713          	addi	a4,a5,1
+    520d0552:	fee43423          	sd	a4,-24(s0)
+    520d0556:	03000713          	li	a4,48
+    520d055a:	00e78023          	sb	a4,0(a5)
+    520d055e:	fe042783          	lw	a5,-32(s0)
+    520d0562:	2785                	addiw	a5,a5,1
+    520d0564:	fef42023          	sw	a5,-32(s0)
+    520d0568:	fe042783          	lw	a5,-32(s0)
+    520d056c:	873e                	mv	a4,a5
+    520d056e:	fb842783          	lw	a5,-72(s0)
+    520d0572:	2701                	sext.w	a4,a4
+    520d0574:	2781                	sext.w	a5,a5
+    520d0576:	fcf76ae3          	bltu	a4,a5,520d054a <mini_itoa+0xfa>
+    520d057a:	fe442783          	lw	a5,-28(s0)
+    520d057e:	2781                	sext.w	a5,a5
+    520d0580:	cb99                	beqz	a5,520d0596 <mini_itoa+0x146>
+    520d0582:	fe843783          	ld	a5,-24(s0)
+    520d0586:	00178713          	addi	a4,a5,1
+    520d058a:	fee43423          	sd	a4,-24(s0)
+    520d058e:	02d00713          	li	a4,45
+    520d0592:	00e78023          	sb	a4,0(a5)
+    520d0596:	fe843783          	ld	a5,-24(s0)
+    520d059a:	00078023          	sb	zero,0(a5)
+    520d059e:	fe843703          	ld	a4,-24(s0)
+    520d05a2:	fb043783          	ld	a5,-80(s0)
+    520d05a6:	40f707b3          	sub	a5,a4,a5
+    520d05aa:	fcf42c23          	sw	a5,-40(s0)
+    520d05ae:	fe042023          	sw	zero,-32(s0)
+    520d05b2:	a895                	j	520d0626 <mini_itoa+0x1d6>
+    520d05b4:	fe046783          	lwu	a5,-32(s0)
+    520d05b8:	fb043703          	ld	a4,-80(s0)
+    520d05bc:	97ba                	add	a5,a5,a4
+    520d05be:	0007c783          	lbu	a5,0(a5)
+    520d05c2:	fcf40ba3          	sb	a5,-41(s0)
+    520d05c6:	fd842783          	lw	a5,-40(s0)
+    520d05ca:	873e                	mv	a4,a5
+    520d05cc:	fe042783          	lw	a5,-32(s0)
+    520d05d0:	40f707bb          	subw	a5,a4,a5
+    520d05d4:	2781                	sext.w	a5,a5
+    520d05d6:	37fd                	addiw	a5,a5,-1
+    520d05d8:	2781                	sext.w	a5,a5
+    520d05da:	1782                	slli	a5,a5,0x20
+    520d05dc:	9381                	srli	a5,a5,0x20
+    520d05de:	fb043703          	ld	a4,-80(s0)
+    520d05e2:	973e                	add	a4,a4,a5
+    520d05e4:	fe046783          	lwu	a5,-32(s0)
+    520d05e8:	fb043683          	ld	a3,-80(s0)
+    520d05ec:	97b6                	add	a5,a5,a3
+    520d05ee:	00074703          	lbu	a4,0(a4)
+    520d05f2:	00e78023          	sb	a4,0(a5)
+    520d05f6:	fd842783          	lw	a5,-40(s0)
+    520d05fa:	873e                	mv	a4,a5
+    520d05fc:	fe042783          	lw	a5,-32(s0)
+    520d0600:	40f707bb          	subw	a5,a4,a5
+    520d0604:	2781                	sext.w	a5,a5
+    520d0606:	37fd                	addiw	a5,a5,-1
+    520d0608:	2781                	sext.w	a5,a5
+    520d060a:	1782                	slli	a5,a5,0x20
+    520d060c:	9381                	srli	a5,a5,0x20
+    520d060e:	fb043703          	ld	a4,-80(s0)
+    520d0612:	97ba                	add	a5,a5,a4
+    520d0614:	fd744703          	lbu	a4,-41(s0)
+    520d0618:	00e78023          	sb	a4,0(a5)
+    520d061c:	fe042783          	lw	a5,-32(s0)
+    520d0620:	2785                	addiw	a5,a5,1
+    520d0622:	fef42023          	sw	a5,-32(s0)
+    520d0626:	fd842783          	lw	a5,-40(s0)
+    520d062a:	0017d79b          	srliw	a5,a5,0x1
+    520d062e:	2781                	sext.w	a5,a5
+    520d0630:	fe042703          	lw	a4,-32(s0)
+    520d0634:	2701                	sext.w	a4,a4
+    520d0636:	f6f76fe3          	bltu	a4,a5,520d05b4 <mini_itoa+0x164>
+    520d063a:	fd842783          	lw	a5,-40(s0)
+    520d063e:	853e                	mv	a0,a5
+    520d0640:	60a6                	ld	ra,72(sp)
+    520d0642:	6406                	ld	s0,64(sp)
+    520d0644:	6161                	addi	sp,sp,80
+    520d0646:	8082                	ret
+
+00000000520d0648 <_putc>:
+    520d0648:	1101                	addi	sp,sp,-32
+    520d064a:	ec06                	sd	ra,24(sp)
+    520d064c:	e822                	sd	s0,16(sp)
+    520d064e:	1000                	addi	s0,sp,32
+    520d0650:	87aa                	mv	a5,a0
+    520d0652:	feb43023          	sd	a1,-32(s0)
+    520d0656:	fef42623          	sw	a5,-20(s0)
+    520d065a:	fe043783          	ld	a5,-32(s0)
+    520d065e:	6798                	ld	a4,8(a5)
+    520d0660:	fe043783          	ld	a5,-32(s0)
+    520d0664:	639c                	ld	a5,0(a5)
+    520d0666:	40f707b3          	sub	a5,a4,a5
+    520d066a:	2781                	sext.w	a5,a5
+    520d066c:	2785                	addiw	a5,a5,1
+    520d066e:	0007871b          	sext.w	a4,a5
+    520d0672:	fe043783          	ld	a5,-32(s0)
+    520d0676:	4b9c                	lw	a5,16(a5)
+    520d0678:	00f76463          	bltu	a4,a5,520d0680 <_putc+0x38>
+    520d067c:	4781                	li	a5,0
+    520d067e:	a02d                	j	520d06a8 <_putc+0x60>
+    520d0680:	fe043783          	ld	a5,-32(s0)
+    520d0684:	679c                	ld	a5,8(a5)
+    520d0686:	00178693          	addi	a3,a5,1
+    520d068a:	fe043703          	ld	a4,-32(s0)
+    520d068e:	e714                	sd	a3,8(a4)
+    520d0690:	fec42703          	lw	a4,-20(s0)
+    520d0694:	0ff77713          	zext.b	a4,a4
+    520d0698:	00e78023          	sb	a4,0(a5)
+    520d069c:	fe043783          	ld	a5,-32(s0)
+    520d06a0:	679c                	ld	a5,8(a5)
+    520d06a2:	00078023          	sb	zero,0(a5)
+    520d06a6:	4785                	li	a5,1
+    520d06a8:	853e                	mv	a0,a5
+    520d06aa:	60e2                	ld	ra,24(sp)
+    520d06ac:	6442                	ld	s0,16(sp)
+    520d06ae:	6105                	addi	sp,sp,32
+    520d06b0:	8082                	ret
+
+00000000520d06b2 <_puts>:
+    520d06b2:	7139                	addi	sp,sp,-64
+    520d06b4:	fc06                	sd	ra,56(sp)
+    520d06b6:	f822                	sd	s0,48(sp)
+    520d06b8:	0080                	addi	s0,sp,64
+    520d06ba:	fca43c23          	sd	a0,-40(s0)
+    520d06be:	87ae                	mv	a5,a1
+    520d06c0:	fcc43423          	sd	a2,-56(s0)
+    520d06c4:	fcf42a23          	sw	a5,-44(s0)
+    520d06c8:	fc843783          	ld	a5,-56(s0)
+    520d06cc:	4b9c                	lw	a5,16(a5)
+    520d06ce:	02079713          	slli	a4,a5,0x20
+    520d06d2:	9301                	srli	a4,a4,0x20
+    520d06d4:	fc843783          	ld	a5,-56(s0)
+    520d06d8:	6794                	ld	a3,8(a5)
+    520d06da:	fc843783          	ld	a5,-56(s0)
+    520d06de:	639c                	ld	a5,0(a5)
+    520d06e0:	40f687b3          	sub	a5,a3,a5
+    520d06e4:	8f1d                	sub	a4,a4,a5
+    520d06e6:	fd446783          	lwu	a5,-44(s0)
+    520d06ea:	02e7c463          	blt	a5,a4,520d0712 <_puts+0x60>
+    520d06ee:	fc843783          	ld	a5,-56(s0)
+    520d06f2:	4b98                	lw	a4,16(a5)
+    520d06f4:	fc843783          	ld	a5,-56(s0)
+    520d06f8:	6794                	ld	a3,8(a5)
+    520d06fa:	fc843783          	ld	a5,-56(s0)
+    520d06fe:	639c                	ld	a5,0(a5)
+    520d0700:	40f687b3          	sub	a5,a3,a5
+    520d0704:	2781                	sext.w	a5,a5
+    520d0706:	40f707bb          	subw	a5,a4,a5
+    520d070a:	2781                	sext.w	a5,a5
+    520d070c:	37fd                	addiw	a5,a5,-1
+    520d070e:	fcf42a23          	sw	a5,-44(s0)
+    520d0712:	fe042623          	sw	zero,-20(s0)
+    520d0716:	a03d                	j	520d0744 <_puts+0x92>
+    520d0718:	fec46783          	lwu	a5,-20(s0)
+    520d071c:	fd843703          	ld	a4,-40(s0)
+    520d0720:	973e                	add	a4,a4,a5
+    520d0722:	fc843783          	ld	a5,-56(s0)
+    520d0726:	679c                	ld	a5,8(a5)
+    520d0728:	00178613          	addi	a2,a5,1
+    520d072c:	fc843683          	ld	a3,-56(s0)
+    520d0730:	e690                	sd	a2,8(a3)
+    520d0732:	00074703          	lbu	a4,0(a4)
+    520d0736:	00e78023          	sb	a4,0(a5)
+    520d073a:	fec42783          	lw	a5,-20(s0)
+    520d073e:	2785                	addiw	a5,a5,1
+    520d0740:	fef42623          	sw	a5,-20(s0)
+    520d0744:	fec42783          	lw	a5,-20(s0)
+    520d0748:	873e                	mv	a4,a5
+    520d074a:	fd442783          	lw	a5,-44(s0)
+    520d074e:	2701                	sext.w	a4,a4
+    520d0750:	2781                	sext.w	a5,a5
+    520d0752:	fcf763e3          	bltu	a4,a5,520d0718 <_puts+0x66>
+    520d0756:	fc843783          	ld	a5,-56(s0)
+    520d075a:	679c                	ld	a5,8(a5)
+    520d075c:	00078023          	sb	zero,0(a5)
+    520d0760:	fd442783          	lw	a5,-44(s0)
+    520d0764:	853e                	mv	a0,a5
+    520d0766:	70e2                	ld	ra,56(sp)
+    520d0768:	7442                	ld	s0,48(sp)
+    520d076a:	6121                	addi	sp,sp,64
+    520d076c:	8082                	ret
+
+00000000520d076e <mini_vsnprintf>:
+    520d076e:	7119                	addi	sp,sp,-128
+    520d0770:	fc86                	sd	ra,120(sp)
+    520d0772:	f8a2                	sd	s0,112(sp)
+    520d0774:	0100                	addi	s0,sp,128
+    520d0776:	f8a43c23          	sd	a0,-104(s0)
+    520d077a:	87ae                	mv	a5,a1
+    520d077c:	f8c43423          	sd	a2,-120(s0)
+    520d0780:	f8d43023          	sd	a3,-128(s0)
+    520d0784:	f8f42a23          	sw	a5,-108(s0)
+    520d0788:	f9843783          	ld	a5,-104(s0)
+    520d078c:	fcf43023          	sd	a5,-64(s0)
+    520d0790:	f9843783          	ld	a5,-104(s0)
+    520d0794:	fcf43423          	sd	a5,-56(s0)
+    520d0798:	f9442783          	lw	a5,-108(s0)
+    520d079c:	fcf42823          	sw	a5,-48(s0)
+    520d07a0:	a695                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d07a2:	fc843703          	ld	a4,-56(s0)
+    520d07a6:	fc043783          	ld	a5,-64(s0)
+    520d07aa:	40f707b3          	sub	a5,a4,a5
+    520d07ae:	2781                	sext.w	a5,a5
+    520d07b0:	2785                	addiw	a5,a5,1
+    520d07b2:	0007871b          	sext.w	a4,a5
+    520d07b6:	fd042783          	lw	a5,-48(s0)
+    520d07ba:	36f77663          	bgeu	a4,a5,520d0b26 <mini_vsnprintf+0x3b8>
+    520d07be:	fef44783          	lbu	a5,-17(s0)
+    520d07c2:	0ff7f713          	zext.b	a4,a5
+    520d07c6:	02500793          	li	a5,37
+    520d07ca:	00f70c63          	beq	a4,a5,520d07e2 <mini_vsnprintf+0x74>
+    520d07ce:	fef44783          	lbu	a5,-17(s0)
+    520d07d2:	2781                	sext.w	a5,a5
+    520d07d4:	fc040713          	addi	a4,s0,-64
+    520d07d8:	85ba                	mv	a1,a4
+    520d07da:	853e                	mv	a0,a5
+    520d07dc:	e6dff0ef          	jal	520d0648 <_putc>
+    520d07e0:	a615                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d07e2:	fe040723          	sb	zero,-18(s0)
+    520d07e6:	fe042423          	sw	zero,-24(s0)
+    520d07ea:	f8843783          	ld	a5,-120(s0)
+    520d07ee:	00178713          	addi	a4,a5,1
+    520d07f2:	f8e43423          	sd	a4,-120(s0)
+    520d07f6:	0007c783          	lbu	a5,0(a5)
+    520d07fa:	fef407a3          	sb	a5,-17(s0)
+    520d07fe:	fef44783          	lbu	a5,-17(s0)
+    520d0802:	0ff7f713          	zext.b	a4,a5
+    520d0806:	03000793          	li	a5,48
+    520d080a:	06f71c63          	bne	a4,a5,520d0882 <mini_vsnprintf+0x114>
+    520d080e:	a899                	j	520d0864 <mini_vsnprintf+0xf6>
+    520d0810:	fef44783          	lbu	a5,-17(s0)
+    520d0814:	0ff7f793          	zext.b	a5,a5
+    520d0818:	30078963          	beqz	a5,520d0b2a <mini_vsnprintf+0x3bc>
+    520d081c:	fef44783          	lbu	a5,-17(s0)
+    520d0820:	0ff7f713          	zext.b	a4,a5
+    520d0824:	02f00793          	li	a5,47
+    520d0828:	04e7fd63          	bgeu	a5,a4,520d0882 <mini_vsnprintf+0x114>
+    520d082c:	fef44783          	lbu	a5,-17(s0)
+    520d0830:	0ff7f713          	zext.b	a4,a5
+    520d0834:	03900793          	li	a5,57
+    520d0838:	04e7e563          	bltu	a5,a4,520d0882 <mini_vsnprintf+0x114>
+    520d083c:	fee44783          	lbu	a5,-18(s0)
+    520d0840:	873e                	mv	a4,a5
+    520d0842:	87ba                	mv	a5,a4
+    520d0844:	0027979b          	slliw	a5,a5,0x2
+    520d0848:	9fb9                	addw	a5,a5,a4
+    520d084a:	0017979b          	slliw	a5,a5,0x1
+    520d084e:	0ff7f793          	zext.b	a5,a5
+    520d0852:	fef44703          	lbu	a4,-17(s0)
+    520d0856:	9fb9                	addw	a5,a5,a4
+    520d0858:	0ff7f793          	zext.b	a5,a5
+    520d085c:	fd07879b          	addiw	a5,a5,-48
+    520d0860:	fef40723          	sb	a5,-18(s0)
+    520d0864:	f8843783          	ld	a5,-120(s0)
+    520d0868:	00178713          	addi	a4,a5,1
+    520d086c:	f8e43423          	sd	a4,-120(s0)
+    520d0870:	0007c783          	lbu	a5,0(a5)
+    520d0874:	fef407a3          	sb	a5,-17(s0)
+    520d0878:	fef44783          	lbu	a5,-17(s0)
+    520d087c:	0ff7f793          	zext.b	a5,a5
+    520d0880:	fbc1                	bnez	a5,520d0810 <mini_vsnprintf+0xa2>
+    520d0882:	fef44783          	lbu	a5,-17(s0)
+    520d0886:	0ff7f713          	zext.b	a4,a5
+    520d088a:	06c00793          	li	a5,108
+    520d088e:	00f71f63          	bne	a4,a5,520d08ac <mini_vsnprintf+0x13e>
+    520d0892:	4785                	li	a5,1
+    520d0894:	fef42423          	sw	a5,-24(s0)
+    520d0898:	f8843783          	ld	a5,-120(s0)
+    520d089c:	00178713          	addi	a4,a5,1
+    520d08a0:	f8e43423          	sd	a4,-120(s0)
+    520d08a4:	0007c783          	lbu	a5,0(a5)
+    520d08a8:	fef407a3          	sb	a5,-17(s0)
+    520d08ac:	fef44783          	lbu	a5,-17(s0)
+    520d08b0:	2781                	sext.w	a5,a5
+    520d08b2:	07800713          	li	a4,120
+    520d08b6:	16e78563          	beq	a5,a4,520d0a20 <mini_vsnprintf+0x2b2>
+    520d08ba:	07800713          	li	a4,120
+    520d08be:	22f74963          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d08c2:	07500713          	li	a4,117
+    520d08c6:	06e78163          	beq	a5,a4,520d0928 <mini_vsnprintf+0x1ba>
+    520d08ca:	07500713          	li	a4,117
+    520d08ce:	22f74163          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d08d2:	07300713          	li	a4,115
+    520d08d6:	1ee78563          	beq	a5,a4,520d0ac0 <mini_vsnprintf+0x352>
+    520d08da:	07300713          	li	a4,115
+    520d08de:	20f74963          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d08e2:	06c00713          	li	a4,108
+    520d08e6:	02e78d63          	beq	a5,a4,520d0920 <mini_vsnprintf+0x1b2>
+    520d08ea:	06c00713          	li	a4,108
+    520d08ee:	20f74163          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d08f2:	06400713          	li	a4,100
+    520d08f6:	0ae78863          	beq	a5,a4,520d09a6 <mini_vsnprintf+0x238>
+    520d08fa:	06400713          	li	a4,100
+    520d08fe:	1ef74963          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d0902:	06300713          	li	a4,99
+    520d0906:	18e78c63          	beq	a5,a4,520d0a9e <mini_vsnprintf+0x330>
+    520d090a:	06300713          	li	a4,99
+    520d090e:	1ef74163          	blt	a4,a5,520d0af0 <mini_vsnprintf+0x382>
+    520d0912:	20078e63          	beqz	a5,520d0b2e <mini_vsnprintf+0x3c0>
+    520d0916:	05800713          	li	a4,88
+    520d091a:	10e78363          	beq	a5,a4,520d0a20 <mini_vsnprintf+0x2b2>
+    520d091e:	aac9                	j	520d0af0 <mini_vsnprintf+0x382>
+    520d0920:	4785                	li	a5,1
+    520d0922:	fef42423          	sw	a5,-24(s0)
+    520d0926:	aaf9                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d0928:	fe842783          	lw	a5,-24(s0)
+    520d092c:	2781                	sext.w	a5,a5
+    520d092e:	ef81                	bnez	a5,520d0946 <mini_vsnprintf+0x1d8>
+    520d0930:	f8043783          	ld	a5,-128(s0)
+    520d0934:	00878713          	addi	a4,a5,8
+    520d0938:	f8e43023          	sd	a4,-128(s0)
+    520d093c:	439c                	lw	a5,0(a5)
+    520d093e:	02079513          	slli	a0,a5,0x20
+    520d0942:	9101                	srli	a0,a0,0x20
+    520d0944:	a809                	j	520d0956 <mini_vsnprintf+0x1e8>
+    520d0946:	f8043783          	ld	a5,-128(s0)
+    520d094a:	00878713          	addi	a4,a5,8
+    520d094e:	f8e43023          	sd	a4,-128(s0)
+    520d0952:	639c                	ld	a5,0(a5)
+    520d0954:	853e                	mv	a0,a5
+    520d0956:	fef44783          	lbu	a5,-17(s0)
+    520d095a:	0007871b          	sext.w	a4,a5
+    520d095e:	07500793          	li	a5,117
+    520d0962:	40f707b3          	sub	a5,a4,a5
+    520d0966:	0017b793          	seqz	a5,a5
+    520d096a:	0ff7f793          	zext.b	a5,a5
+    520d096e:	0007869b          	sext.w	a3,a5
+    520d0972:	fee44783          	lbu	a5,-18(s0)
+    520d0976:	2781                	sext.w	a5,a5
+    520d0978:	fa840713          	addi	a4,s0,-88
+    520d097c:	4601                	li	a2,0
+    520d097e:	45a9                	li	a1,10
+    520d0980:	ad1ff0ef          	jal	520d0450 <mini_itoa>
+    520d0984:	87aa                	mv	a5,a0
+    520d0986:	fef42223          	sw	a5,-28(s0)
+    520d098a:	fc040693          	addi	a3,s0,-64
+    520d098e:	fe442703          	lw	a4,-28(s0)
+    520d0992:	fa840793          	addi	a5,s0,-88
+    520d0996:	8636                	mv	a2,a3
+    520d0998:	85ba                	mv	a1,a4
+    520d099a:	853e                	mv	a0,a5
+    520d099c:	d17ff0ef          	jal	520d06b2 <_puts>
+    520d09a0:	fe042423          	sw	zero,-24(s0)
+    520d09a4:	a285                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d09a6:	fe842783          	lw	a5,-24(s0)
+    520d09aa:	2781                	sext.w	a5,a5
+    520d09ac:	eb91                	bnez	a5,520d09c0 <mini_vsnprintf+0x252>
+    520d09ae:	f8043783          	ld	a5,-128(s0)
+    520d09b2:	00878713          	addi	a4,a5,8
+    520d09b6:	f8e43023          	sd	a4,-128(s0)
+    520d09ba:	439c                	lw	a5,0(a5)
+    520d09bc:	853e                	mv	a0,a5
+    520d09be:	a809                	j	520d09d0 <mini_vsnprintf+0x262>
+    520d09c0:	f8043783          	ld	a5,-128(s0)
+    520d09c4:	00878713          	addi	a4,a5,8
+    520d09c8:	f8e43023          	sd	a4,-128(s0)
+    520d09cc:	639c                	ld	a5,0(a5)
+    520d09ce:	853e                	mv	a0,a5
+    520d09d0:	fef44783          	lbu	a5,-17(s0)
+    520d09d4:	0007871b          	sext.w	a4,a5
+    520d09d8:	07500793          	li	a5,117
+    520d09dc:	40f707b3          	sub	a5,a4,a5
+    520d09e0:	0017b793          	seqz	a5,a5
+    520d09e4:	0ff7f793          	zext.b	a5,a5
+    520d09e8:	0007869b          	sext.w	a3,a5
+    520d09ec:	fee44783          	lbu	a5,-18(s0)
+    520d09f0:	2781                	sext.w	a5,a5
+    520d09f2:	fa840713          	addi	a4,s0,-88
+    520d09f6:	4601                	li	a2,0
+    520d09f8:	45a9                	li	a1,10
+    520d09fa:	a57ff0ef          	jal	520d0450 <mini_itoa>
+    520d09fe:	87aa                	mv	a5,a0
+    520d0a00:	fef42223          	sw	a5,-28(s0)
+    520d0a04:	fc040693          	addi	a3,s0,-64
+    520d0a08:	fe442703          	lw	a4,-28(s0)
+    520d0a0c:	fa840793          	addi	a5,s0,-88
+    520d0a10:	8636                	mv	a2,a3
+    520d0a12:	85ba                	mv	a1,a4
+    520d0a14:	853e                	mv	a0,a5
+    520d0a16:	c9dff0ef          	jal	520d06b2 <_puts>
+    520d0a1a:	fe042423          	sw	zero,-24(s0)
+    520d0a1e:	a0dd                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d0a20:	fe842783          	lw	a5,-24(s0)
+    520d0a24:	2781                	sext.w	a5,a5
+    520d0a26:	ef81                	bnez	a5,520d0a3e <mini_vsnprintf+0x2d0>
+    520d0a28:	f8043783          	ld	a5,-128(s0)
+    520d0a2c:	00878713          	addi	a4,a5,8
+    520d0a30:	f8e43023          	sd	a4,-128(s0)
+    520d0a34:	439c                	lw	a5,0(a5)
+    520d0a36:	02079513          	slli	a0,a5,0x20
+    520d0a3a:	9101                	srli	a0,a0,0x20
+    520d0a3c:	a809                	j	520d0a4e <mini_vsnprintf+0x2e0>
+    520d0a3e:	f8043783          	ld	a5,-128(s0)
+    520d0a42:	00878713          	addi	a4,a5,8
+    520d0a46:	f8e43023          	sd	a4,-128(s0)
+    520d0a4a:	639c                	ld	a5,0(a5)
+    520d0a4c:	853e                	mv	a0,a5
+    520d0a4e:	fef44783          	lbu	a5,-17(s0)
+    520d0a52:	0007871b          	sext.w	a4,a5
+    520d0a56:	05800793          	li	a5,88
+    520d0a5a:	40f707b3          	sub	a5,a4,a5
+    520d0a5e:	0017b793          	seqz	a5,a5
+    520d0a62:	0ff7f793          	zext.b	a5,a5
+    520d0a66:	0007861b          	sext.w	a2,a5
+    520d0a6a:	fee44783          	lbu	a5,-18(s0)
+    520d0a6e:	2781                	sext.w	a5,a5
+    520d0a70:	fa840713          	addi	a4,s0,-88
+    520d0a74:	4685                	li	a3,1
+    520d0a76:	45c1                	li	a1,16
+    520d0a78:	9d9ff0ef          	jal	520d0450 <mini_itoa>
+    520d0a7c:	87aa                	mv	a5,a0
+    520d0a7e:	fef42223          	sw	a5,-28(s0)
+    520d0a82:	fc040693          	addi	a3,s0,-64
+    520d0a86:	fe442703          	lw	a4,-28(s0)
+    520d0a8a:	fa840793          	addi	a5,s0,-88
+    520d0a8e:	8636                	mv	a2,a3
+    520d0a90:	85ba                	mv	a1,a4
+    520d0a92:	853e                	mv	a0,a5
+    520d0a94:	c1fff0ef          	jal	520d06b2 <_puts>
+    520d0a98:	fe042423          	sw	zero,-24(s0)
+    520d0a9c:	a0a5                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d0a9e:	f8043783          	ld	a5,-128(s0)
+    520d0aa2:	00878713          	addi	a4,a5,8
+    520d0aa6:	f8e43023          	sd	a4,-128(s0)
+    520d0aaa:	439c                	lw	a5,0(a5)
+    520d0aac:	0ff7f793          	zext.b	a5,a5
+    520d0ab0:	2781                	sext.w	a5,a5
+    520d0ab2:	fc040713          	addi	a4,s0,-64
+    520d0ab6:	85ba                	mv	a1,a4
+    520d0ab8:	853e                	mv	a0,a5
+    520d0aba:	b8fff0ef          	jal	520d0648 <_putc>
+    520d0abe:	a099                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d0ac0:	f8043783          	ld	a5,-128(s0)
+    520d0ac4:	00878713          	addi	a4,a5,8
+    520d0ac8:	f8e43023          	sd	a4,-128(s0)
+    520d0acc:	639c                	ld	a5,0(a5)
+    520d0ace:	fcf43c23          	sd	a5,-40(s0)
+    520d0ad2:	fd843503          	ld	a0,-40(s0)
+    520d0ad6:	282000ef          	jal	520d0d58 <strlen>
+    520d0ada:	87aa                	mv	a5,a0
+    520d0adc:	873e                	mv	a4,a5
+    520d0ade:	fc040793          	addi	a5,s0,-64
+    520d0ae2:	863e                	mv	a2,a5
+    520d0ae4:	85ba                	mv	a1,a4
+    520d0ae6:	fd843503          	ld	a0,-40(s0)
+    520d0aea:	bc9ff0ef          	jal	520d06b2 <_puts>
+    520d0aee:	a819                	j	520d0b04 <mini_vsnprintf+0x396>
+    520d0af0:	fef44783          	lbu	a5,-17(s0)
+    520d0af4:	2781                	sext.w	a5,a5
+    520d0af6:	fc040713          	addi	a4,s0,-64
+    520d0afa:	85ba                	mv	a1,a4
+    520d0afc:	853e                	mv	a0,a5
+    520d0afe:	b4bff0ef          	jal	520d0648 <_putc>
+    520d0b02:	0001                	nop
+    520d0b04:	f8843783          	ld	a5,-120(s0)
+    520d0b08:	00178713          	addi	a4,a5,1
+    520d0b0c:	f8e43423          	sd	a4,-120(s0)
+    520d0b10:	0007c783          	lbu	a5,0(a5)
+    520d0b14:	fef407a3          	sb	a5,-17(s0)
+    520d0b18:	fef44783          	lbu	a5,-17(s0)
+    520d0b1c:	0ff7f793          	zext.b	a5,a5
+    520d0b20:	c80791e3          	bnez	a5,520d07a2 <mini_vsnprintf+0x34>
+    520d0b24:	a031                	j	520d0b30 <mini_vsnprintf+0x3c2>
+    520d0b26:	0001                	nop
+    520d0b28:	a021                	j	520d0b30 <mini_vsnprintf+0x3c2>
+    520d0b2a:	0001                	nop
+    520d0b2c:	a011                	j	520d0b30 <mini_vsnprintf+0x3c2>
+    520d0b2e:	0001                	nop
+    520d0b30:	fc843703          	ld	a4,-56(s0)
+    520d0b34:	fc043783          	ld	a5,-64(s0)
+    520d0b38:	40f707b3          	sub	a5,a4,a5
+    520d0b3c:	2781                	sext.w	a5,a5
+    520d0b3e:	853e                	mv	a0,a5
+    520d0b40:	70e6                	ld	ra,120(sp)
+    520d0b42:	7446                	ld	s0,112(sp)
+    520d0b44:	6109                	addi	sp,sp,128
+    520d0b46:	8082                	ret
+
+00000000520d0b48 <vprintf>:
+    520d0b48:	7169                	addi	sp,sp,-304
+    520d0b4a:	f606                	sd	ra,296(sp)
+    520d0b4c:	f222                	sd	s0,288(sp)
+    520d0b4e:	1a00                	addi	s0,sp,304
+    520d0b50:	eca43c23          	sd	a0,-296(s0)
+    520d0b54:	ecb43823          	sd	a1,-304(s0)
+    520d0b58:	ed043783          	ld	a5,-304(s0)
+    520d0b5c:	fef43023          	sd	a5,-32(s0)
+    520d0b60:	fe043703          	ld	a4,-32(s0)
+    520d0b64:	ee040793          	addi	a5,s0,-288
+    520d0b68:	86ba                	mv	a3,a4
+    520d0b6a:	ed843603          	ld	a2,-296(s0)
+    520d0b6e:	10000593          	li	a1,256
+    520d0b72:	853e                	mv	a0,a5
+    520d0b74:	bfbff0ef          	jal	520d076e <mini_vsnprintf>
+    520d0b78:	87aa                	mv	a5,a0
+    520d0b7a:	fef42623          	sw	a5,-20(s0)
+    520d0b7e:	fec42783          	lw	a5,-20(s0)
+    520d0b82:	17c1                	addi	a5,a5,-16
+    520d0b84:	97a2                	add	a5,a5,s0
+    520d0b86:	ee078823          	sb	zero,-272(a5)
+    520d0b8a:	ee040793          	addi	a5,s0,-288
+    520d0b8e:	853e                	mv	a0,a5
+    520d0b90:	5c2000ef          	jal	520d1152 <sys_write>
+    520d0b94:	5e6000ef          	jal	520d117a <sys_reflush>
+    520d0b98:	fec42783          	lw	a5,-20(s0)
+    520d0b9c:	853e                	mv	a0,a5
+    520d0b9e:	70b2                	ld	ra,296(sp)
+    520d0ba0:	7412                	ld	s0,288(sp)
+    520d0ba2:	6155                	addi	sp,sp,304
+    520d0ba4:	8082                	ret
+
+00000000520d0ba6 <printf>:
+    520d0ba6:	7159                	addi	sp,sp,-112
+    520d0ba8:	f406                	sd	ra,40(sp)
+    520d0baa:	f022                	sd	s0,32(sp)
+    520d0bac:	1800                	addi	s0,sp,48
+    520d0bae:	fca43c23          	sd	a0,-40(s0)
+    520d0bb2:	e40c                	sd	a1,8(s0)
+    520d0bb4:	e810                	sd	a2,16(s0)
+    520d0bb6:	ec14                	sd	a3,24(s0)
+    520d0bb8:	f018                	sd	a4,32(s0)
+    520d0bba:	f41c                	sd	a5,40(s0)
+    520d0bbc:	03043823          	sd	a6,48(s0)
+    520d0bc0:	03143c23          	sd	a7,56(s0)
+    520d0bc4:	fe042623          	sw	zero,-20(s0)
+    520d0bc8:	04040793          	addi	a5,s0,64
+    520d0bcc:	fcf43823          	sd	a5,-48(s0)
+    520d0bd0:	fd043783          	ld	a5,-48(s0)
+    520d0bd4:	fc878793          	addi	a5,a5,-56
+    520d0bd8:	fef43023          	sd	a5,-32(s0)
+    520d0bdc:	fe043783          	ld	a5,-32(s0)
+    520d0be0:	85be                	mv	a1,a5
+    520d0be2:	fd843503          	ld	a0,-40(s0)
+    520d0be6:	f63ff0ef          	jal	520d0b48 <vprintf>
+    520d0bea:	87aa                	mv	a5,a0
+    520d0bec:	fef42623          	sw	a5,-20(s0)
+    520d0bf0:	fec42783          	lw	a5,-20(s0)
+    520d0bf4:	853e                	mv	a0,a5
+    520d0bf6:	70a2                	ld	ra,40(sp)
+    520d0bf8:	7402                	ld	s0,32(sp)
+    520d0bfa:	6165                	addi	sp,sp,112
+    520d0bfc:	8082                	ret
+
+00000000520d0bfe <srand>:
+    520d0bfe:	1101                	addi	sp,sp,-32
+    520d0c00:	ec06                	sd	ra,24(sp)
+    520d0c02:	e822                	sd	s0,16(sp)
+    520d0c04:	1000                	addi	s0,sp,32
+    520d0c06:	87aa                	mv	a5,a0
+    520d0c08:	fef42623          	sw	a5,-20(s0)
+    520d0c0c:	fec42703          	lw	a4,-20(s0)
+    520d0c10:	00002797          	auipc	a5,0x2
+    520d0c14:	88078793          	addi	a5,a5,-1920 # 520d2490 <x>
+    520d0c18:	c398                	sw	a4,0(a5)
+    520d0c1a:	0001                	nop
+    520d0c1c:	60e2                	ld	ra,24(sp)
+    520d0c1e:	6442                	ld	s0,16(sp)
+    520d0c20:	6105                	addi	sp,sp,32
+    520d0c22:	8082                	ret
+
+00000000520d0c24 <rand>:
+    520d0c24:	1101                	addi	sp,sp,-32
+    520d0c26:	ec06                	sd	ra,24(sp)
+    520d0c28:	e822                	sd	s0,16(sp)
+    520d0c2a:	1000                	addi	s0,sp,32
+    520d0c2c:	00002797          	auipc	a5,0x2
+    520d0c30:	86478793          	addi	a5,a5,-1948 # 520d2490 <x>
+    520d0c34:	439c                	lw	a5,0(a5)
+    520d0c36:	873e                	mv	a4,a5
+    520d0c38:	00001797          	auipc	a5,0x1
+    520d0c3c:	c3878793          	addi	a5,a5,-968 # 520d1870 <clock+0xce>
+    520d0c40:	639c                	ld	a5,0(a5)
+    520d0c42:	02f707b3          	mul	a5,a4,a5
+    520d0c46:	07ad                	addi	a5,a5,11
+    520d0c48:	fef43423          	sd	a5,-24(s0)
+    520d0c4c:	fe843783          	ld	a5,-24(s0)
+    520d0c50:	0007871b          	sext.w	a4,a5
+    520d0c54:	800007b7          	lui	a5,0x80000
+    520d0c58:	fff7c793          	not	a5,a5
+    520d0c5c:	8ff9                	and	a5,a5,a4
+    520d0c5e:	0007871b          	sext.w	a4,a5
+    520d0c62:	00002797          	auipc	a5,0x2
+    520d0c66:	82e78793          	addi	a5,a5,-2002 # 520d2490 <x>
+    520d0c6a:	c398                	sw	a4,0(a5)
+    520d0c6c:	00002797          	auipc	a5,0x2
+    520d0c70:	82478793          	addi	a5,a5,-2012 # 520d2490 <x>
+    520d0c74:	439c                	lw	a5,0(a5)
+    520d0c76:	853e                	mv	a0,a5
+    520d0c78:	60e2                	ld	ra,24(sp)
+    520d0c7a:	6442                	ld	s0,16(sp)
+    520d0c7c:	6105                	addi	sp,sp,32
+    520d0c7e:	8082                	ret
+
+00000000520d0c80 <memcpy>:
+    520d0c80:	7179                	addi	sp,sp,-48
+    520d0c82:	f406                	sd	ra,40(sp)
+    520d0c84:	f022                	sd	s0,32(sp)
+    520d0c86:	1800                	addi	s0,sp,48
+    520d0c88:	fea43423          	sd	a0,-24(s0)
+    520d0c8c:	feb43023          	sd	a1,-32(s0)
+    520d0c90:	87b2                	mv	a5,a2
+    520d0c92:	fcf42e23          	sw	a5,-36(s0)
+    520d0c96:	a035                	j	520d0cc2 <memcpy+0x42>
+    520d0c98:	fe043703          	ld	a4,-32(s0)
+    520d0c9c:	00170793          	addi	a5,a4,1
+    520d0ca0:	fef43023          	sd	a5,-32(s0)
+    520d0ca4:	fe843783          	ld	a5,-24(s0)
+    520d0ca8:	00178693          	addi	a3,a5,1
+    520d0cac:	fed43423          	sd	a3,-24(s0)
+    520d0cb0:	00074703          	lbu	a4,0(a4)
+    520d0cb4:	00e78023          	sb	a4,0(a5)
+    520d0cb8:	fdc42783          	lw	a5,-36(s0)
+    520d0cbc:	37fd                	addiw	a5,a5,-1
+    520d0cbe:	fcf42e23          	sw	a5,-36(s0)
+    520d0cc2:	fdc42783          	lw	a5,-36(s0)
+    520d0cc6:	2781                	sext.w	a5,a5
+    520d0cc8:	fbe1                	bnez	a5,520d0c98 <memcpy+0x18>
+    520d0cca:	0001                	nop
+    520d0ccc:	0001                	nop
+    520d0cce:	70a2                	ld	ra,40(sp)
+    520d0cd0:	7402                	ld	s0,32(sp)
+    520d0cd2:	6145                	addi	sp,sp,48
+    520d0cd4:	8082                	ret
+
+00000000520d0cd6 <memset>:
+    520d0cd6:	7179                	addi	sp,sp,-48
+    520d0cd8:	f406                	sd	ra,40(sp)
+    520d0cda:	f022                	sd	s0,32(sp)
+    520d0cdc:	1800                	addi	s0,sp,48
+    520d0cde:	fca43c23          	sd	a0,-40(s0)
+    520d0ce2:	87ae                	mv	a5,a1
+    520d0ce4:	8732                	mv	a4,a2
+    520d0ce6:	fcf40ba3          	sb	a5,-41(s0)
+    520d0cea:	87ba                	mv	a5,a4
+    520d0cec:	fcf42823          	sw	a5,-48(s0)
+    520d0cf0:	fd843783          	ld	a5,-40(s0)
+    520d0cf4:	fef43423          	sd	a5,-24(s0)
+    520d0cf8:	a005                	j	520d0d18 <memset+0x42>
+    520d0cfa:	fe843783          	ld	a5,-24(s0)
+    520d0cfe:	00178713          	addi	a4,a5,1
+    520d0d02:	fee43423          	sd	a4,-24(s0)
+    520d0d06:	fd744703          	lbu	a4,-41(s0)
+    520d0d0a:	00e78023          	sb	a4,0(a5)
+    520d0d0e:	fd042783          	lw	a5,-48(s0)
+    520d0d12:	37fd                	addiw	a5,a5,-1
+    520d0d14:	fcf42823          	sw	a5,-48(s0)
+    520d0d18:	fd042783          	lw	a5,-48(s0)
+    520d0d1c:	2781                	sext.w	a5,a5
+    520d0d1e:	fff1                	bnez	a5,520d0cfa <memset+0x24>
+    520d0d20:	0001                	nop
+    520d0d22:	0001                	nop
+    520d0d24:	70a2                	ld	ra,40(sp)
+    520d0d26:	7402                	ld	s0,32(sp)
+    520d0d28:	6145                	addi	sp,sp,48
+    520d0d2a:	8082                	ret
+
+00000000520d0d2c <bzero>:
+    520d0d2c:	1101                	addi	sp,sp,-32
+    520d0d2e:	ec06                	sd	ra,24(sp)
+    520d0d30:	e822                	sd	s0,16(sp)
+    520d0d32:	1000                	addi	s0,sp,32
+    520d0d34:	fea43423          	sd	a0,-24(s0)
+    520d0d38:	87ae                	mv	a5,a1
+    520d0d3a:	fef42223          	sw	a5,-28(s0)
+    520d0d3e:	fe442783          	lw	a5,-28(s0)
+    520d0d42:	863e                	mv	a2,a5
+    520d0d44:	4581                	li	a1,0
+    520d0d46:	fe843503          	ld	a0,-24(s0)
+    520d0d4a:	f8dff0ef          	jal	520d0cd6 <memset>
+    520d0d4e:	0001                	nop
+    520d0d50:	60e2                	ld	ra,24(sp)
+    520d0d52:	6442                	ld	s0,16(sp)
+    520d0d54:	6105                	addi	sp,sp,32
+    520d0d56:	8082                	ret
+
+00000000520d0d58 <strlen>:
+    520d0d58:	7179                	addi	sp,sp,-48
+    520d0d5a:	f406                	sd	ra,40(sp)
+    520d0d5c:	f022                	sd	s0,32(sp)
+    520d0d5e:	1800                	addi	s0,sp,48
+    520d0d60:	fca43c23          	sd	a0,-40(s0)
+    520d0d64:	fe042623          	sw	zero,-20(s0)
+    520d0d68:	a031                	j	520d0d74 <strlen+0x1c>
+    520d0d6a:	fec42783          	lw	a5,-20(s0)
+    520d0d6e:	2785                	addiw	a5,a5,1
+    520d0d70:	fef42623          	sw	a5,-20(s0)
+    520d0d74:	fec42783          	lw	a5,-20(s0)
+    520d0d78:	fd843703          	ld	a4,-40(s0)
+    520d0d7c:	97ba                	add	a5,a5,a4
+    520d0d7e:	0007c783          	lbu	a5,0(a5)
+    520d0d82:	f7e5                	bnez	a5,520d0d6a <strlen+0x12>
+    520d0d84:	fec42783          	lw	a5,-20(s0)
+    520d0d88:	853e                	mv	a0,a5
+    520d0d8a:	70a2                	ld	ra,40(sp)
+    520d0d8c:	7402                	ld	s0,32(sp)
+    520d0d8e:	6145                	addi	sp,sp,48
+    520d0d90:	8082                	ret
+
+00000000520d0d92 <strcmp>:
+    520d0d92:	1101                	addi	sp,sp,-32
+    520d0d94:	ec06                	sd	ra,24(sp)
+    520d0d96:	e822                	sd	s0,16(sp)
+    520d0d98:	1000                	addi	s0,sp,32
+    520d0d9a:	fea43423          	sd	a0,-24(s0)
+    520d0d9e:	feb43023          	sd	a1,-32(s0)
+    520d0da2:	a0a1                	j	520d0dea <strcmp+0x58>
+    520d0da4:	fe843783          	ld	a5,-24(s0)
+    520d0da8:	0007c703          	lbu	a4,0(a5)
+    520d0dac:	fe043783          	ld	a5,-32(s0)
+    520d0db0:	0007c783          	lbu	a5,0(a5)
+    520d0db4:	02f70163          	beq	a4,a5,520d0dd6 <strcmp+0x44>
+    520d0db8:	fe843783          	ld	a5,-24(s0)
+    520d0dbc:	0007c783          	lbu	a5,0(a5)
+    520d0dc0:	0007871b          	sext.w	a4,a5
+    520d0dc4:	fe043783          	ld	a5,-32(s0)
+    520d0dc8:	0007c783          	lbu	a5,0(a5)
+    520d0dcc:	2781                	sext.w	a5,a5
+    520d0dce:	40f707bb          	subw	a5,a4,a5
+    520d0dd2:	2781                	sext.w	a5,a5
+    520d0dd4:	a099                	j	520d0e1a <strcmp+0x88>
+    520d0dd6:	fe843783          	ld	a5,-24(s0)
+    520d0dda:	0785                	addi	a5,a5,1
+    520d0ddc:	fef43423          	sd	a5,-24(s0)
+    520d0de0:	fe043783          	ld	a5,-32(s0)
+    520d0de4:	0785                	addi	a5,a5,1
+    520d0de6:	fef43023          	sd	a5,-32(s0)
+    520d0dea:	fe843783          	ld	a5,-24(s0)
+    520d0dee:	0007c783          	lbu	a5,0(a5)
+    520d0df2:	c791                	beqz	a5,520d0dfe <strcmp+0x6c>
+    520d0df4:	fe043783          	ld	a5,-32(s0)
+    520d0df8:	0007c783          	lbu	a5,0(a5)
+    520d0dfc:	f7c5                	bnez	a5,520d0da4 <strcmp+0x12>
+    520d0dfe:	fe843783          	ld	a5,-24(s0)
+    520d0e02:	0007c783          	lbu	a5,0(a5)
+    520d0e06:	0007871b          	sext.w	a4,a5
+    520d0e0a:	fe043783          	ld	a5,-32(s0)
+    520d0e0e:	0007c783          	lbu	a5,0(a5)
+    520d0e12:	2781                	sext.w	a5,a5
+    520d0e14:	40f707bb          	subw	a5,a4,a5
+    520d0e18:	2781                	sext.w	a5,a5
+    520d0e1a:	853e                	mv	a0,a5
+    520d0e1c:	60e2                	ld	ra,24(sp)
+    520d0e1e:	6442                	ld	s0,16(sp)
+    520d0e20:	6105                	addi	sp,sp,32
+    520d0e22:	8082                	ret
+
+00000000520d0e24 <strncmp>:
+    520d0e24:	7139                	addi	sp,sp,-64
+    520d0e26:	fc06                	sd	ra,56(sp)
+    520d0e28:	f822                	sd	s0,48(sp)
+    520d0e2a:	0080                	addi	s0,sp,64
+    520d0e2c:	fca43c23          	sd	a0,-40(s0)
+    520d0e30:	fcb43823          	sd	a1,-48(s0)
+    520d0e34:	87b2                	mv	a5,a2
+    520d0e36:	fcf42623          	sw	a5,-52(s0)
+    520d0e3a:	fe042623          	sw	zero,-20(s0)
+    520d0e3e:	a0a5                	j	520d0ea6 <strncmp+0x82>
+    520d0e40:	fec46783          	lwu	a5,-20(s0)
+    520d0e44:	fd843703          	ld	a4,-40(s0)
+    520d0e48:	97ba                	add	a5,a5,a4
+    520d0e4a:	0007c783          	lbu	a5,0(a5)
+    520d0e4e:	c395                	beqz	a5,520d0e72 <strncmp+0x4e>
+    520d0e50:	fec46783          	lwu	a5,-20(s0)
+    520d0e54:	fd843703          	ld	a4,-40(s0)
+    520d0e58:	97ba                	add	a5,a5,a4
+    520d0e5a:	0007c683          	lbu	a3,0(a5)
+    520d0e5e:	fec46783          	lwu	a5,-20(s0)
+    520d0e62:	fd043703          	ld	a4,-48(s0)
+    520d0e66:	97ba                	add	a5,a5,a4
+    520d0e68:	0007c783          	lbu	a5,0(a5)
+    520d0e6c:	8736                	mv	a4,a3
+    520d0e6e:	02f70763          	beq	a4,a5,520d0e9c <strncmp+0x78>
+    520d0e72:	fec46783          	lwu	a5,-20(s0)
+    520d0e76:	fd843703          	ld	a4,-40(s0)
+    520d0e7a:	97ba                	add	a5,a5,a4
+    520d0e7c:	0007c783          	lbu	a5,0(a5)
+    520d0e80:	0007871b          	sext.w	a4,a5
+    520d0e84:	fec46783          	lwu	a5,-20(s0)
+    520d0e88:	fd043683          	ld	a3,-48(s0)
+    520d0e8c:	97b6                	add	a5,a5,a3
+    520d0e8e:	0007c783          	lbu	a5,0(a5)
+    520d0e92:	2781                	sext.w	a5,a5
+    520d0e94:	40f707bb          	subw	a5,a4,a5
+    520d0e98:	2781                	sext.w	a5,a5
+    520d0e9a:	a005                	j	520d0eba <strncmp+0x96>
+    520d0e9c:	fec42783          	lw	a5,-20(s0)
+    520d0ea0:	2785                	addiw	a5,a5,1
+    520d0ea2:	fef42623          	sw	a5,-20(s0)
+    520d0ea6:	fec42783          	lw	a5,-20(s0)
+    520d0eaa:	873e                	mv	a4,a5
+    520d0eac:	fcc42783          	lw	a5,-52(s0)
+    520d0eb0:	2701                	sext.w	a4,a4
+    520d0eb2:	2781                	sext.w	a5,a5
+    520d0eb4:	f8f766e3          	bltu	a4,a5,520d0e40 <strncmp+0x1c>
+    520d0eb8:	4781                	li	a5,0
+    520d0eba:	853e                	mv	a0,a5
+    520d0ebc:	70e2                	ld	ra,56(sp)
+    520d0ebe:	7442                	ld	s0,48(sp)
+    520d0ec0:	6121                	addi	sp,sp,64
+    520d0ec2:	8082                	ret
+
+00000000520d0ec4 <strcpy>:
+    520d0ec4:	7179                	addi	sp,sp,-48
+    520d0ec6:	f406                	sd	ra,40(sp)
+    520d0ec8:	f022                	sd	s0,32(sp)
+    520d0eca:	1800                	addi	s0,sp,48
+    520d0ecc:	fca43c23          	sd	a0,-40(s0)
+    520d0ed0:	fcb43823          	sd	a1,-48(s0)
+    520d0ed4:	fd843783          	ld	a5,-40(s0)
+    520d0ed8:	fef43423          	sd	a5,-24(s0)
+    520d0edc:	a00d                	j	520d0efe <strcpy+0x3a>
+    520d0ede:	fd043703          	ld	a4,-48(s0)
+    520d0ee2:	00170793          	addi	a5,a4,1
+    520d0ee6:	fcf43823          	sd	a5,-48(s0)
+    520d0eea:	fd843783          	ld	a5,-40(s0)
+    520d0eee:	00178693          	addi	a3,a5,1
+    520d0ef2:	fcd43c23          	sd	a3,-40(s0)
+    520d0ef6:	00074703          	lbu	a4,0(a4)
+    520d0efa:	00e78023          	sb	a4,0(a5)
+    520d0efe:	fd043783          	ld	a5,-48(s0)
+    520d0f02:	0007c783          	lbu	a5,0(a5)
+    520d0f06:	ffe1                	bnez	a5,520d0ede <strcpy+0x1a>
+    520d0f08:	fd843783          	ld	a5,-40(s0)
+    520d0f0c:	00078023          	sb	zero,0(a5)
+    520d0f10:	fe843783          	ld	a5,-24(s0)
+    520d0f14:	853e                	mv	a0,a5
+    520d0f16:	70a2                	ld	ra,40(sp)
+    520d0f18:	7402                	ld	s0,32(sp)
+    520d0f1a:	6145                	addi	sp,sp,48
+    520d0f1c:	8082                	ret
+
+00000000520d0f1e <strncpy>:
+    520d0f1e:	7139                	addi	sp,sp,-64
+    520d0f20:	fc06                	sd	ra,56(sp)
+    520d0f22:	f822                	sd	s0,48(sp)
+    520d0f24:	0080                	addi	s0,sp,64
+    520d0f26:	fca43c23          	sd	a0,-40(s0)
+    520d0f2a:	fcb43823          	sd	a1,-48(s0)
+    520d0f2e:	87b2                	mv	a5,a2
+    520d0f30:	fcf42623          	sw	a5,-52(s0)
+    520d0f34:	fd843783          	ld	a5,-40(s0)
+    520d0f38:	fef43423          	sd	a5,-24(s0)
+    520d0f3c:	a00d                	j	520d0f5e <strncpy+0x40>
+    520d0f3e:	fd043703          	ld	a4,-48(s0)
+    520d0f42:	00170793          	addi	a5,a4,1
+    520d0f46:	fcf43823          	sd	a5,-48(s0)
+    520d0f4a:	fd843783          	ld	a5,-40(s0)
+    520d0f4e:	00178693          	addi	a3,a5,1
+    520d0f52:	fcd43c23          	sd	a3,-40(s0)
+    520d0f56:	00074703          	lbu	a4,0(a4)
+    520d0f5a:	00e78023          	sb	a4,0(a5)
+    520d0f5e:	fd043783          	ld	a5,-48(s0)
+    520d0f62:	0007c783          	lbu	a5,0(a5)
+    520d0f66:	c395                	beqz	a5,520d0f8a <strncpy+0x6c>
+    520d0f68:	fcc42783          	lw	a5,-52(s0)
+    520d0f6c:	fff7871b          	addiw	a4,a5,-1
+    520d0f70:	fce42623          	sw	a4,-52(s0)
+    520d0f74:	fcf045e3          	bgtz	a5,520d0f3e <strncpy+0x20>
+    520d0f78:	a809                	j	520d0f8a <strncpy+0x6c>
+    520d0f7a:	fd843783          	ld	a5,-40(s0)
+    520d0f7e:	00178713          	addi	a4,a5,1
+    520d0f82:	fce43c23          	sd	a4,-40(s0)
+    520d0f86:	00078023          	sb	zero,0(a5)
+    520d0f8a:	fcc42783          	lw	a5,-52(s0)
+    520d0f8e:	fff7871b          	addiw	a4,a5,-1
+    520d0f92:	fce42623          	sw	a4,-52(s0)
+    520d0f96:	fef042e3          	bgtz	a5,520d0f7a <strncpy+0x5c>
+    520d0f9a:	fe843783          	ld	a5,-24(s0)
+    520d0f9e:	853e                	mv	a0,a5
+    520d0fa0:	70e2                	ld	ra,56(sp)
+    520d0fa2:	7442                	ld	s0,48(sp)
+    520d0fa4:	6121                	addi	sp,sp,64
+    520d0fa6:	8082                	ret
+
+00000000520d0fa8 <strcat>:
+    520d0fa8:	7179                	addi	sp,sp,-48
+    520d0faa:	f406                	sd	ra,40(sp)
+    520d0fac:	f022                	sd	s0,32(sp)
+    520d0fae:	1800                	addi	s0,sp,48
+    520d0fb0:	fca43c23          	sd	a0,-40(s0)
+    520d0fb4:	fcb43823          	sd	a1,-48(s0)
+    520d0fb8:	fd843783          	ld	a5,-40(s0)
+    520d0fbc:	fef43423          	sd	a5,-24(s0)
+    520d0fc0:	a031                	j	520d0fcc <strcat+0x24>
+    520d0fc2:	fd843783          	ld	a5,-40(s0)
+    520d0fc6:	0785                	addi	a5,a5,1
+    520d0fc8:	fcf43c23          	sd	a5,-40(s0)
+    520d0fcc:	fd843783          	ld	a5,-40(s0)
+    520d0fd0:	0007c783          	lbu	a5,0(a5)
+    520d0fd4:	f7fd                	bnez	a5,520d0fc2 <strcat+0x1a>
+    520d0fd6:	a00d                	j	520d0ff8 <strcat+0x50>
+    520d0fd8:	fd043703          	ld	a4,-48(s0)
+    520d0fdc:	00170793          	addi	a5,a4,1
+    520d0fe0:	fcf43823          	sd	a5,-48(s0)
+    520d0fe4:	fd843783          	ld	a5,-40(s0)
+    520d0fe8:	00178693          	addi	a3,a5,1
+    520d0fec:	fcd43c23          	sd	a3,-40(s0)
+    520d0ff0:	00074703          	lbu	a4,0(a4)
+    520d0ff4:	00e78023          	sb	a4,0(a5)
+    520d0ff8:	fd043783          	ld	a5,-48(s0)
+    520d0ffc:	0007c783          	lbu	a5,0(a5)
+    520d1000:	ffe1                	bnez	a5,520d0fd8 <strcat+0x30>
+    520d1002:	fd843783          	ld	a5,-40(s0)
+    520d1006:	00078023          	sb	zero,0(a5)
+    520d100a:	fe843783          	ld	a5,-24(s0)
+    520d100e:	853e                	mv	a0,a5
+    520d1010:	70a2                	ld	ra,40(sp)
+    520d1012:	7402                	ld	s0,32(sp)
+    520d1014:	6145                	addi	sp,sp,48
+    520d1016:	8082                	ret
+
+00000000520d1018 <strrev>:
+    520d1018:	7179                	addi	sp,sp,-48
+    520d101a:	f406                	sd	ra,40(sp)
+    520d101c:	f022                	sd	s0,32(sp)
+    520d101e:	1800                	addi	s0,sp,48
+    520d1020:	fca43c23          	sd	a0,-40(s0)
+    520d1024:	fd843503          	ld	a0,-40(s0)
+    520d1028:	d31ff0ef          	jal	520d0d58 <strlen>
+    520d102c:	87aa                	mv	a5,a0
+    520d102e:	fef42223          	sw	a5,-28(s0)
+    520d1032:	fe042623          	sw	zero,-20(s0)
+    520d1036:	fe442783          	lw	a5,-28(s0)
+    520d103a:	37fd                	addiw	a5,a5,-1
+    520d103c:	fef42423          	sw	a5,-24(s0)
+    520d1040:	a899                	j	520d1096 <strrev+0x7e>
+    520d1042:	fec42783          	lw	a5,-20(s0)
+    520d1046:	fd843703          	ld	a4,-40(s0)
+    520d104a:	97ba                	add	a5,a5,a4
+    520d104c:	0007c783          	lbu	a5,0(a5)
+    520d1050:	fef401a3          	sb	a5,-29(s0)
+    520d1054:	fe842783          	lw	a5,-24(s0)
+    520d1058:	fd843703          	ld	a4,-40(s0)
+    520d105c:	973e                	add	a4,a4,a5
+    520d105e:	fec42783          	lw	a5,-20(s0)
+    520d1062:	fd843683          	ld	a3,-40(s0)
+    520d1066:	97b6                	add	a5,a5,a3
+    520d1068:	00074703          	lbu	a4,0(a4)
+    520d106c:	00e78023          	sb	a4,0(a5)
+    520d1070:	fe842783          	lw	a5,-24(s0)
+    520d1074:	fd843703          	ld	a4,-40(s0)
+    520d1078:	97ba                	add	a5,a5,a4
+    520d107a:	fe344703          	lbu	a4,-29(s0)
+    520d107e:	00e78023          	sb	a4,0(a5)
+    520d1082:	fec42783          	lw	a5,-20(s0)
+    520d1086:	2785                	addiw	a5,a5,1
+    520d1088:	fef42623          	sw	a5,-20(s0)
+    520d108c:	fe842783          	lw	a5,-24(s0)
+    520d1090:	37fd                	addiw	a5,a5,-1
+    520d1092:	fef42423          	sw	a5,-24(s0)
+    520d1096:	fec42783          	lw	a5,-20(s0)
+    520d109a:	873e                	mv	a4,a5
+    520d109c:	fe842783          	lw	a5,-24(s0)
+    520d10a0:	2701                	sext.w	a4,a4
+    520d10a2:	2781                	sext.w	a5,a5
+    520d10a4:	f8f74fe3          	blt	a4,a5,520d1042 <strrev+0x2a>
+    520d10a8:	0001                	nop
+    520d10aa:	0001                	nop
+    520d10ac:	70a2                	ld	ra,40(sp)
+    520d10ae:	7402                	ld	s0,32(sp)
+    520d10b0:	6145                	addi	sp,sp,48
+    520d10b2:	8082                	ret
+
+00000000520d10b4 <invoke_syscall>:
+    520d10b4:	7139                	addi	sp,sp,-64
+    520d10b6:	fc06                	sd	ra,56(sp)
+    520d10b8:	f822                	sd	s0,48(sp)
+    520d10ba:	0080                	addi	s0,sp,64
+    520d10bc:	fea43423          	sd	a0,-24(s0)
+    520d10c0:	feb43023          	sd	a1,-32(s0)
+    520d10c4:	fcc43c23          	sd	a2,-40(s0)
+    520d10c8:	fcd43823          	sd	a3,-48(s0)
+    520d10cc:	fce43423          	sd	a4,-56(s0)
+    520d10d0:	fcf43023          	sd	a5,-64(s0)
+    520d10d4:	fe843883          	ld	a7,-24(s0)
+    520d10d8:	fe043503          	ld	a0,-32(s0)
+    520d10dc:	fd843583          	ld	a1,-40(s0)
+    520d10e0:	fd043603          	ld	a2,-48(s0)
+    520d10e4:	fc843683          	ld	a3,-56(s0)
+    520d10e8:	fc043703          	ld	a4,-64(s0)
+    520d10ec:	00000073          	ecall
+    520d10f0:	87aa                	mv	a5,a0
+    520d10f2:	853e                	mv	a0,a5
+    520d10f4:	70e2                	ld	ra,56(sp)
+    520d10f6:	7442                	ld	s0,48(sp)
+    520d10f8:	6121                	addi	sp,sp,64
+    520d10fa:	8082                	ret
+
+00000000520d10fc <sys_yield>:
+    520d10fc:	1141                	addi	sp,sp,-16
+    520d10fe:	e406                	sd	ra,8(sp)
+    520d1100:	e022                	sd	s0,0(sp)
+    520d1102:	0800                	addi	s0,sp,16
+    520d1104:	4581                	li	a1,0
+    520d1106:	4601                	li	a2,0
+    520d1108:	4681                	li	a3,0
+    520d110a:	4701                	li	a4,0
+    520d110c:	4781                	li	a5,0
+    520d110e:	451d                	li	a0,7
+    520d1110:	fa5ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1114:	0001                	nop
+    520d1116:	60a2                	ld	ra,8(sp)
+    520d1118:	6402                	ld	s0,0(sp)
+    520d111a:	0141                	addi	sp,sp,16
+    520d111c:	8082                	ret
+
+00000000520d111e <sys_move_cursor>:
+    520d111e:	1101                	addi	sp,sp,-32
+    520d1120:	ec06                	sd	ra,24(sp)
+    520d1122:	e822                	sd	s0,16(sp)
+    520d1124:	1000                	addi	s0,sp,32
+    520d1126:	87aa                	mv	a5,a0
+    520d1128:	872e                	mv	a4,a1
+    520d112a:	fef42623          	sw	a5,-20(s0)
+    520d112e:	87ba                	mv	a5,a4
+    520d1130:	fef42423          	sw	a5,-24(s0)
+    520d1134:	fec42583          	lw	a1,-20(s0)
+    520d1138:	fe842603          	lw	a2,-24(s0)
+    520d113c:	4681                	li	a3,0
+    520d113e:	4701                	li	a4,0
+    520d1140:	4781                	li	a5,0
+    520d1142:	4559                	li	a0,22
+    520d1144:	f71ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1148:	0001                	nop
+    520d114a:	60e2                	ld	ra,24(sp)
+    520d114c:	6442                	ld	s0,16(sp)
+    520d114e:	6105                	addi	sp,sp,32
+    520d1150:	8082                	ret
+
+00000000520d1152 <sys_write>:
+    520d1152:	1101                	addi	sp,sp,-32
+    520d1154:	ec06                	sd	ra,24(sp)
+    520d1156:	e822                	sd	s0,16(sp)
+    520d1158:	1000                	addi	s0,sp,32
+    520d115a:	fea43423          	sd	a0,-24(s0)
+    520d115e:	fe843583          	ld	a1,-24(s0)
+    520d1162:	4601                	li	a2,0
+    520d1164:	4681                	li	a3,0
+    520d1166:	4701                	li	a4,0
+    520d1168:	4781                	li	a5,0
+    520d116a:	4551                	li	a0,20
+    520d116c:	f49ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1170:	0001                	nop
+    520d1172:	60e2                	ld	ra,24(sp)
+    520d1174:	6442                	ld	s0,16(sp)
+    520d1176:	6105                	addi	sp,sp,32
+    520d1178:	8082                	ret
+
+00000000520d117a <sys_reflush>:
+    520d117a:	1141                	addi	sp,sp,-16
+    520d117c:	e406                	sd	ra,8(sp)
+    520d117e:	e022                	sd	s0,0(sp)
+    520d1180:	0800                	addi	s0,sp,16
+    520d1182:	4581                	li	a1,0
+    520d1184:	4601                	li	a2,0
+    520d1186:	4681                	li	a3,0
+    520d1188:	4701                	li	a4,0
+    520d118a:	4781                	li	a5,0
+    520d118c:	455d                	li	a0,23
+    520d118e:	f27ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1192:	0001                	nop
+    520d1194:	60a2                	ld	ra,8(sp)
+    520d1196:	6402                	ld	s0,0(sp)
+    520d1198:	0141                	addi	sp,sp,16
+    520d119a:	8082                	ret
+
+00000000520d119c <sys_mutex_init>:
+    520d119c:	1101                	addi	sp,sp,-32
+    520d119e:	ec06                	sd	ra,24(sp)
+    520d11a0:	e822                	sd	s0,16(sp)
+    520d11a2:	1000                	addi	s0,sp,32
+    520d11a4:	87aa                	mv	a5,a0
+    520d11a6:	fef42623          	sw	a5,-20(s0)
+    520d11aa:	fec42583          	lw	a1,-20(s0)
+    520d11ae:	4781                	li	a5,0
+    520d11b0:	4701                	li	a4,0
+    520d11b2:	4681                	li	a3,0
+    520d11b4:	4601                	li	a2,0
+    520d11b6:	02800513          	li	a0,40
+    520d11ba:	efbff0ef          	jal	520d10b4 <invoke_syscall>
+    520d11be:	87aa                	mv	a5,a0
+    520d11c0:	2781                	sext.w	a5,a5
+    520d11c2:	853e                	mv	a0,a5
+    520d11c4:	60e2                	ld	ra,24(sp)
+    520d11c6:	6442                	ld	s0,16(sp)
+    520d11c8:	6105                	addi	sp,sp,32
+    520d11ca:	8082                	ret
+
+00000000520d11cc <sys_mutex_acquire>:
+    520d11cc:	1101                	addi	sp,sp,-32
+    520d11ce:	ec06                	sd	ra,24(sp)
+    520d11d0:	e822                	sd	s0,16(sp)
+    520d11d2:	1000                	addi	s0,sp,32
+    520d11d4:	87aa                	mv	a5,a0
+    520d11d6:	fef42623          	sw	a5,-20(s0)
+    520d11da:	fec42583          	lw	a1,-20(s0)
+    520d11de:	4781                	li	a5,0
+    520d11e0:	4701                	li	a4,0
+    520d11e2:	4681                	li	a3,0
+    520d11e4:	4601                	li	a2,0
+    520d11e6:	02900513          	li	a0,41
+    520d11ea:	ecbff0ef          	jal	520d10b4 <invoke_syscall>
+    520d11ee:	0001                	nop
+    520d11f0:	60e2                	ld	ra,24(sp)
+    520d11f2:	6442                	ld	s0,16(sp)
+    520d11f4:	6105                	addi	sp,sp,32
+    520d11f6:	8082                	ret
+
+00000000520d11f8 <sys_mutex_release>:
+    520d11f8:	1101                	addi	sp,sp,-32
+    520d11fa:	ec06                	sd	ra,24(sp)
+    520d11fc:	e822                	sd	s0,16(sp)
+    520d11fe:	1000                	addi	s0,sp,32
+    520d1200:	87aa                	mv	a5,a0
+    520d1202:	fef42623          	sw	a5,-20(s0)
+    520d1206:	fec42583          	lw	a1,-20(s0)
+    520d120a:	4781                	li	a5,0
+    520d120c:	4701                	li	a4,0
+    520d120e:	4681                	li	a3,0
+    520d1210:	4601                	li	a2,0
+    520d1212:	02a00513          	li	a0,42
+    520d1216:	e9fff0ef          	jal	520d10b4 <invoke_syscall>
+    520d121a:	0001                	nop
+    520d121c:	60e2                	ld	ra,24(sp)
+    520d121e:	6442                	ld	s0,16(sp)
+    520d1220:	6105                	addi	sp,sp,32
+    520d1222:	8082                	ret
+
+00000000520d1224 <sys_get_timebase>:
+    520d1224:	1141                	addi	sp,sp,-16
+    520d1226:	e406                	sd	ra,8(sp)
+    520d1228:	e022                	sd	s0,0(sp)
+    520d122a:	0800                	addi	s0,sp,16
+    520d122c:	4781                	li	a5,0
+    520d122e:	4701                	li	a4,0
+    520d1230:	4681                	li	a3,0
+    520d1232:	4601                	li	a2,0
+    520d1234:	4581                	li	a1,0
+    520d1236:	4579                	li	a0,30
+    520d1238:	e7dff0ef          	jal	520d10b4 <invoke_syscall>
+    520d123c:	87aa                	mv	a5,a0
+    520d123e:	853e                	mv	a0,a5
+    520d1240:	60a2                	ld	ra,8(sp)
+    520d1242:	6402                	ld	s0,0(sp)
+    520d1244:	0141                	addi	sp,sp,16
+    520d1246:	8082                	ret
+
+00000000520d1248 <sys_get_tick>:
+    520d1248:	1141                	addi	sp,sp,-16
+    520d124a:	e406                	sd	ra,8(sp)
+    520d124c:	e022                	sd	s0,0(sp)
+    520d124e:	0800                	addi	s0,sp,16
+    520d1250:	4781                	li	a5,0
+    520d1252:	4701                	li	a4,0
+    520d1254:	4681                	li	a3,0
+    520d1256:	4601                	li	a2,0
+    520d1258:	4581                	li	a1,0
+    520d125a:	457d                	li	a0,31
+    520d125c:	e59ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1260:	87aa                	mv	a5,a0
+    520d1262:	853e                	mv	a0,a5
+    520d1264:	60a2                	ld	ra,8(sp)
+    520d1266:	6402                	ld	s0,0(sp)
+    520d1268:	0141                	addi	sp,sp,16
+    520d126a:	8082                	ret
+
+00000000520d126c <sys_sleep>:
+    520d126c:	1101                	addi	sp,sp,-32
+    520d126e:	ec06                	sd	ra,24(sp)
+    520d1270:	e822                	sd	s0,16(sp)
+    520d1272:	1000                	addi	s0,sp,32
+    520d1274:	87aa                	mv	a5,a0
+    520d1276:	fef42623          	sw	a5,-20(s0)
+    520d127a:	fec46583          	lwu	a1,-20(s0)
+    520d127e:	4781                	li	a5,0
+    520d1280:	4701                	li	a4,0
+    520d1282:	4681                	li	a3,0
+    520d1284:	4601                	li	a2,0
+    520d1286:	4509                	li	a0,2
+    520d1288:	e2dff0ef          	jal	520d10b4 <invoke_syscall>
+    520d128c:	0001                	nop
+    520d128e:	60e2                	ld	ra,24(sp)
+    520d1290:	6442                	ld	s0,16(sp)
+    520d1292:	6105                	addi	sp,sp,32
+    520d1294:	8082                	ret
+
+00000000520d1296 <sys_set_sche_workload>:
+    520d1296:	1101                	addi	sp,sp,-32
+    520d1298:	ec06                	sd	ra,24(sp)
+    520d129a:	e822                	sd	s0,16(sp)
+    520d129c:	1000                	addi	s0,sp,32
+    520d129e:	87aa                	mv	a5,a0
+    520d12a0:	fef42623          	sw	a5,-20(s0)
+    520d12a4:	fec42583          	lw	a1,-20(s0)
+    520d12a8:	4781                	li	a5,0
+    520d12aa:	4701                	li	a4,0
+    520d12ac:	4681                	li	a3,0
+    520d12ae:	4601                	li	a2,0
+    520d12b0:	03800513          	li	a0,56
+    520d12b4:	e01ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d12b8:	0001                	nop
+    520d12ba:	60e2                	ld	ra,24(sp)
+    520d12bc:	6442                	ld	s0,16(sp)
+    520d12be:	6105                	addi	sp,sp,32
+    520d12c0:	8082                	ret
+
+00000000520d12c2 <sys_exec>:
+    520d12c2:	7179                	addi	sp,sp,-48
+    520d12c4:	f406                	sd	ra,40(sp)
+    520d12c6:	f022                	sd	s0,32(sp)
+    520d12c8:	1800                	addi	s0,sp,48
+    520d12ca:	fea43423          	sd	a0,-24(s0)
+    520d12ce:	87ae                	mv	a5,a1
+    520d12d0:	fcc43c23          	sd	a2,-40(s0)
+    520d12d4:	fef42223          	sw	a5,-28(s0)
+    520d12d8:	fe843583          	ld	a1,-24(s0)
+    520d12dc:	fe442603          	lw	a2,-28(s0)
+    520d12e0:	fd843683          	ld	a3,-40(s0)
+    520d12e4:	4781                	li	a5,0
+    520d12e6:	4701                	li	a4,0
+    520d12e8:	4501                	li	a0,0
+    520d12ea:	dcbff0ef          	jal	520d10b4 <invoke_syscall>
+    520d12ee:	87aa                	mv	a5,a0
+    520d12f0:	2781                	sext.w	a5,a5
+    520d12f2:	853e                	mv	a0,a5
+    520d12f4:	70a2                	ld	ra,40(sp)
+    520d12f6:	7402                	ld	s0,32(sp)
+    520d12f8:	6145                	addi	sp,sp,48
+    520d12fa:	8082                	ret
+
+00000000520d12fc <sys_exit>:
+    520d12fc:	1141                	addi	sp,sp,-16
+    520d12fe:	e406                	sd	ra,8(sp)
+    520d1300:	e022                	sd	s0,0(sp)
+    520d1302:	0800                	addi	s0,sp,16
+    520d1304:	4781                	li	a5,0
+    520d1306:	4701                	li	a4,0
+    520d1308:	4681                	li	a3,0
+    520d130a:	4601                	li	a2,0
+    520d130c:	4581                	li	a1,0
+    520d130e:	4505                	li	a0,1
+    520d1310:	da5ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1314:	0001                	nop
+    520d1316:	60a2                	ld	ra,8(sp)
+    520d1318:	6402                	ld	s0,0(sp)
+    520d131a:	0141                	addi	sp,sp,16
+    520d131c:	8082                	ret
+
+00000000520d131e <sys_kill>:
+    520d131e:	1101                	addi	sp,sp,-32
+    520d1320:	ec06                	sd	ra,24(sp)
+    520d1322:	e822                	sd	s0,16(sp)
+    520d1324:	1000                	addi	s0,sp,32
+    520d1326:	87aa                	mv	a5,a0
+    520d1328:	fef42623          	sw	a5,-20(s0)
+    520d132c:	fec42583          	lw	a1,-20(s0)
+    520d1330:	4781                	li	a5,0
+    520d1332:	4701                	li	a4,0
+    520d1334:	4681                	li	a3,0
+    520d1336:	4601                	li	a2,0
+    520d1338:	450d                	li	a0,3
+    520d133a:	d7bff0ef          	jal	520d10b4 <invoke_syscall>
+    520d133e:	87aa                	mv	a5,a0
+    520d1340:	2781                	sext.w	a5,a5
+    520d1342:	853e                	mv	a0,a5
+    520d1344:	60e2                	ld	ra,24(sp)
+    520d1346:	6442                	ld	s0,16(sp)
+    520d1348:	6105                	addi	sp,sp,32
+    520d134a:	8082                	ret
+
+00000000520d134c <sys_waitpid>:
+    520d134c:	1101                	addi	sp,sp,-32
+    520d134e:	ec06                	sd	ra,24(sp)
+    520d1350:	e822                	sd	s0,16(sp)
+    520d1352:	1000                	addi	s0,sp,32
+    520d1354:	87aa                	mv	a5,a0
+    520d1356:	fef42623          	sw	a5,-20(s0)
+    520d135a:	fec42583          	lw	a1,-20(s0)
+    520d135e:	4781                	li	a5,0
+    520d1360:	4701                	li	a4,0
+    520d1362:	4681                	li	a3,0
+    520d1364:	4601                	li	a2,0
+    520d1366:	4511                	li	a0,4
+    520d1368:	d4dff0ef          	jal	520d10b4 <invoke_syscall>
+    520d136c:	87aa                	mv	a5,a0
+    520d136e:	2781                	sext.w	a5,a5
+    520d1370:	853e                	mv	a0,a5
+    520d1372:	60e2                	ld	ra,24(sp)
+    520d1374:	6442                	ld	s0,16(sp)
+    520d1376:	6105                	addi	sp,sp,32
+    520d1378:	8082                	ret
+
+00000000520d137a <sys_ps>:
+    520d137a:	1141                	addi	sp,sp,-16
+    520d137c:	e406                	sd	ra,8(sp)
+    520d137e:	e022                	sd	s0,0(sp)
+    520d1380:	0800                	addi	s0,sp,16
+    520d1382:	4781                	li	a5,0
+    520d1384:	4701                	li	a4,0
+    520d1386:	4681                	li	a3,0
+    520d1388:	4601                	li	a2,0
+    520d138a:	4581                	li	a1,0
+    520d138c:	4515                	li	a0,5
+    520d138e:	d27ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1392:	0001                	nop
+    520d1394:	60a2                	ld	ra,8(sp)
+    520d1396:	6402                	ld	s0,0(sp)
+    520d1398:	0141                	addi	sp,sp,16
+    520d139a:	8082                	ret
+
+00000000520d139c <sys_clear>:
+    520d139c:	1141                	addi	sp,sp,-16
+    520d139e:	e406                	sd	ra,8(sp)
+    520d13a0:	e022                	sd	s0,0(sp)
+    520d13a2:	0800                	addi	s0,sp,16
+    520d13a4:	4781                	li	a5,0
+    520d13a6:	4701                	li	a4,0
+    520d13a8:	4681                	li	a3,0
+    520d13aa:	4601                	li	a2,0
+    520d13ac:	4581                	li	a1,0
+    520d13ae:	4561                	li	a0,24
+    520d13b0:	d05ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d13b4:	0001                	nop
+    520d13b6:	60a2                	ld	ra,8(sp)
+    520d13b8:	6402                	ld	s0,0(sp)
+    520d13ba:	0141                	addi	sp,sp,16
+    520d13bc:	8082                	ret
+
+00000000520d13be <sys_getpid>:
+    520d13be:	1141                	addi	sp,sp,-16
+    520d13c0:	e406                	sd	ra,8(sp)
+    520d13c2:	e022                	sd	s0,0(sp)
+    520d13c4:	0800                	addi	s0,sp,16
+    520d13c6:	4781                	li	a5,0
+    520d13c8:	4701                	li	a4,0
+    520d13ca:	4681                	li	a3,0
+    520d13cc:	4601                	li	a2,0
+    520d13ce:	4581                	li	a1,0
+    520d13d0:	4519                	li	a0,6
+    520d13d2:	ce3ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d13d6:	87aa                	mv	a5,a0
+    520d13d8:	2781                	sext.w	a5,a5
+    520d13da:	853e                	mv	a0,a5
+    520d13dc:	60a2                	ld	ra,8(sp)
+    520d13de:	6402                	ld	s0,0(sp)
+    520d13e0:	0141                	addi	sp,sp,16
+    520d13e2:	8082                	ret
+
+00000000520d13e4 <sys_getchar>:
+    520d13e4:	1141                	addi	sp,sp,-16
+    520d13e6:	e406                	sd	ra,8(sp)
+    520d13e8:	e022                	sd	s0,0(sp)
+    520d13ea:	0800                	addi	s0,sp,16
+    520d13ec:	4781                	li	a5,0
+    520d13ee:	4701                	li	a4,0
+    520d13f0:	4681                	li	a3,0
+    520d13f2:	4601                	li	a2,0
+    520d13f4:	4581                	li	a1,0
+    520d13f6:	4555                	li	a0,21
+    520d13f8:	cbdff0ef          	jal	520d10b4 <invoke_syscall>
+    520d13fc:	87aa                	mv	a5,a0
+    520d13fe:	2781                	sext.w	a5,a5
+    520d1400:	853e                	mv	a0,a5
+    520d1402:	60a2                	ld	ra,8(sp)
+    520d1404:	6402                	ld	s0,0(sp)
+    520d1406:	0141                	addi	sp,sp,16
+    520d1408:	8082                	ret
+
+00000000520d140a <sys_barrier_init>:
+    520d140a:	1101                	addi	sp,sp,-32
+    520d140c:	ec06                	sd	ra,24(sp)
+    520d140e:	e822                	sd	s0,16(sp)
+    520d1410:	1000                	addi	s0,sp,32
+    520d1412:	87aa                	mv	a5,a0
+    520d1414:	872e                	mv	a4,a1
+    520d1416:	fef42623          	sw	a5,-20(s0)
+    520d141a:	87ba                	mv	a5,a4
+    520d141c:	fef42423          	sw	a5,-24(s0)
+    520d1420:	fec42583          	lw	a1,-20(s0)
+    520d1424:	fe842603          	lw	a2,-24(s0)
+    520d1428:	4681                	li	a3,0
+    520d142a:	4701                	li	a4,0
+    520d142c:	4781                	li	a5,0
+    520d142e:	02c00513          	li	a0,44
+    520d1432:	c83ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1436:	87aa                	mv	a5,a0
+    520d1438:	2781                	sext.w	a5,a5
+    520d143a:	853e                	mv	a0,a5
+    520d143c:	60e2                	ld	ra,24(sp)
+    520d143e:	6442                	ld	s0,16(sp)
+    520d1440:	6105                	addi	sp,sp,32
+    520d1442:	8082                	ret
+
+00000000520d1444 <sys_barrier_wait>:
+    520d1444:	1101                	addi	sp,sp,-32
+    520d1446:	ec06                	sd	ra,24(sp)
+    520d1448:	e822                	sd	s0,16(sp)
+    520d144a:	1000                	addi	s0,sp,32
+    520d144c:	87aa                	mv	a5,a0
+    520d144e:	fef42623          	sw	a5,-20(s0)
+    520d1452:	fec42583          	lw	a1,-20(s0)
+    520d1456:	4601                	li	a2,0
+    520d1458:	4681                	li	a3,0
+    520d145a:	4701                	li	a4,0
+    520d145c:	4781                	li	a5,0
+    520d145e:	02d00513          	li	a0,45
+    520d1462:	c53ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1466:	0001                	nop
+    520d1468:	60e2                	ld	ra,24(sp)
+    520d146a:	6442                	ld	s0,16(sp)
+    520d146c:	6105                	addi	sp,sp,32
+    520d146e:	8082                	ret
+
+00000000520d1470 <sys_barrier_destroy>:
+    520d1470:	1101                	addi	sp,sp,-32
+    520d1472:	ec06                	sd	ra,24(sp)
+    520d1474:	e822                	sd	s0,16(sp)
+    520d1476:	1000                	addi	s0,sp,32
+    520d1478:	87aa                	mv	a5,a0
+    520d147a:	fef42623          	sw	a5,-20(s0)
+    520d147e:	fec42583          	lw	a1,-20(s0)
+    520d1482:	4601                	li	a2,0
+    520d1484:	4681                	li	a3,0
+    520d1486:	4701                	li	a4,0
+    520d1488:	4781                	li	a5,0
+    520d148a:	02e00513          	li	a0,46
+    520d148e:	c27ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1492:	0001                	nop
+    520d1494:	60e2                	ld	ra,24(sp)
+    520d1496:	6442                	ld	s0,16(sp)
+    520d1498:	6105                	addi	sp,sp,32
+    520d149a:	8082                	ret
+
+00000000520d149c <sys_condition_init>:
+    520d149c:	1101                	addi	sp,sp,-32
+    520d149e:	ec06                	sd	ra,24(sp)
+    520d14a0:	e822                	sd	s0,16(sp)
+    520d14a2:	1000                	addi	s0,sp,32
+    520d14a4:	87aa                	mv	a5,a0
+    520d14a6:	fef42623          	sw	a5,-20(s0)
+    520d14aa:	fec42583          	lw	a1,-20(s0)
+    520d14ae:	4601                	li	a2,0
+    520d14b0:	4681                	li	a3,0
+    520d14b2:	4701                	li	a4,0
+    520d14b4:	4781                	li	a5,0
+    520d14b6:	02f00513          	li	a0,47
+    520d14ba:	bfbff0ef          	jal	520d10b4 <invoke_syscall>
+    520d14be:	87aa                	mv	a5,a0
+    520d14c0:	2781                	sext.w	a5,a5
+    520d14c2:	853e                	mv	a0,a5
+    520d14c4:	60e2                	ld	ra,24(sp)
+    520d14c6:	6442                	ld	s0,16(sp)
+    520d14c8:	6105                	addi	sp,sp,32
+    520d14ca:	8082                	ret
+
+00000000520d14cc <sys_condition_wait>:
+    520d14cc:	1101                	addi	sp,sp,-32
+    520d14ce:	ec06                	sd	ra,24(sp)
+    520d14d0:	e822                	sd	s0,16(sp)
+    520d14d2:	1000                	addi	s0,sp,32
+    520d14d4:	87aa                	mv	a5,a0
+    520d14d6:	872e                	mv	a4,a1
+    520d14d8:	fef42623          	sw	a5,-20(s0)
+    520d14dc:	87ba                	mv	a5,a4
+    520d14de:	fef42423          	sw	a5,-24(s0)
+    520d14e2:	fec42583          	lw	a1,-20(s0)
+    520d14e6:	fe842603          	lw	a2,-24(s0)
+    520d14ea:	4681                	li	a3,0
+    520d14ec:	4701                	li	a4,0
+    520d14ee:	4781                	li	a5,0
+    520d14f0:	03000513          	li	a0,48
+    520d14f4:	bc1ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d14f8:	0001                	nop
+    520d14fa:	60e2                	ld	ra,24(sp)
+    520d14fc:	6442                	ld	s0,16(sp)
+    520d14fe:	6105                	addi	sp,sp,32
+    520d1500:	8082                	ret
+
+00000000520d1502 <sys_condition_signal>:
+    520d1502:	1101                	addi	sp,sp,-32
+    520d1504:	ec06                	sd	ra,24(sp)
+    520d1506:	e822                	sd	s0,16(sp)
+    520d1508:	1000                	addi	s0,sp,32
+    520d150a:	87aa                	mv	a5,a0
+    520d150c:	fef42623          	sw	a5,-20(s0)
+    520d1510:	fec42583          	lw	a1,-20(s0)
+    520d1514:	4601                	li	a2,0
+    520d1516:	4681                	li	a3,0
+    520d1518:	4701                	li	a4,0
+    520d151a:	4781                	li	a5,0
+    520d151c:	03100513          	li	a0,49
+    520d1520:	b95ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1524:	0001                	nop
+    520d1526:	60e2                	ld	ra,24(sp)
+    520d1528:	6442                	ld	s0,16(sp)
+    520d152a:	6105                	addi	sp,sp,32
+    520d152c:	8082                	ret
+
+00000000520d152e <sys_condition_broadcast>:
+    520d152e:	1101                	addi	sp,sp,-32
+    520d1530:	ec06                	sd	ra,24(sp)
+    520d1532:	e822                	sd	s0,16(sp)
+    520d1534:	1000                	addi	s0,sp,32
+    520d1536:	87aa                	mv	a5,a0
+    520d1538:	fef42623          	sw	a5,-20(s0)
+    520d153c:	fec42583          	lw	a1,-20(s0)
+    520d1540:	4601                	li	a2,0
+    520d1542:	4681                	li	a3,0
+    520d1544:	4701                	li	a4,0
+    520d1546:	4781                	li	a5,0
+    520d1548:	03200513          	li	a0,50
+    520d154c:	b69ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1550:	0001                	nop
+    520d1552:	60e2                	ld	ra,24(sp)
+    520d1554:	6442                	ld	s0,16(sp)
+    520d1556:	6105                	addi	sp,sp,32
+    520d1558:	8082                	ret
+
+00000000520d155a <sys_condition_destroy>:
+    520d155a:	1101                	addi	sp,sp,-32
+    520d155c:	ec06                	sd	ra,24(sp)
+    520d155e:	e822                	sd	s0,16(sp)
+    520d1560:	1000                	addi	s0,sp,32
+    520d1562:	87aa                	mv	a5,a0
+    520d1564:	fef42623          	sw	a5,-20(s0)
+    520d1568:	fec42583          	lw	a1,-20(s0)
+    520d156c:	4601                	li	a2,0
+    520d156e:	4681                	li	a3,0
+    520d1570:	4701                	li	a4,0
+    520d1572:	4781                	li	a5,0
+    520d1574:	03300513          	li	a0,51
+    520d1578:	b3dff0ef          	jal	520d10b4 <invoke_syscall>
+    520d157c:	0001                	nop
+    520d157e:	60e2                	ld	ra,24(sp)
+    520d1580:	6442                	ld	s0,16(sp)
+    520d1582:	6105                	addi	sp,sp,32
+    520d1584:	8082                	ret
+
+00000000520d1586 <sys_semaphore_init>:
+    520d1586:	1101                	addi	sp,sp,-32
+    520d1588:	ec06                	sd	ra,24(sp)
+    520d158a:	e822                	sd	s0,16(sp)
+    520d158c:	1000                	addi	s0,sp,32
+    520d158e:	87aa                	mv	a5,a0
+    520d1590:	872e                	mv	a4,a1
+    520d1592:	fef42623          	sw	a5,-20(s0)
+    520d1596:	87ba                	mv	a5,a4
+    520d1598:	fef42423          	sw	a5,-24(s0)
+    520d159c:	fec42583          	lw	a1,-20(s0)
+    520d15a0:	fe842603          	lw	a2,-24(s0)
+    520d15a4:	4681                	li	a3,0
+    520d15a6:	4701                	li	a4,0
+    520d15a8:	4781                	li	a5,0
+    520d15aa:	02400513          	li	a0,36
+    520d15ae:	b07ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d15b2:	87aa                	mv	a5,a0
+    520d15b4:	2781                	sext.w	a5,a5
+    520d15b6:	853e                	mv	a0,a5
+    520d15b8:	60e2                	ld	ra,24(sp)
+    520d15ba:	6442                	ld	s0,16(sp)
+    520d15bc:	6105                	addi	sp,sp,32
+    520d15be:	8082                	ret
+
+00000000520d15c0 <sys_semaphore_up>:
+    520d15c0:	1101                	addi	sp,sp,-32
+    520d15c2:	ec06                	sd	ra,24(sp)
+    520d15c4:	e822                	sd	s0,16(sp)
+    520d15c6:	1000                	addi	s0,sp,32
+    520d15c8:	87aa                	mv	a5,a0
+    520d15ca:	fef42623          	sw	a5,-20(s0)
+    520d15ce:	fec42583          	lw	a1,-20(s0)
+    520d15d2:	4601                	li	a2,0
+    520d15d4:	4681                	li	a3,0
+    520d15d6:	4701                	li	a4,0
+    520d15d8:	4781                	li	a5,0
+    520d15da:	02500513          	li	a0,37
+    520d15de:	ad7ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d15e2:	0001                	nop
+    520d15e4:	60e2                	ld	ra,24(sp)
+    520d15e6:	6442                	ld	s0,16(sp)
+    520d15e8:	6105                	addi	sp,sp,32
+    520d15ea:	8082                	ret
+
+00000000520d15ec <sys_semaphore_down>:
+    520d15ec:	1101                	addi	sp,sp,-32
+    520d15ee:	ec06                	sd	ra,24(sp)
+    520d15f0:	e822                	sd	s0,16(sp)
+    520d15f2:	1000                	addi	s0,sp,32
+    520d15f4:	87aa                	mv	a5,a0
+    520d15f6:	fef42623          	sw	a5,-20(s0)
+    520d15fa:	fec42583          	lw	a1,-20(s0)
+    520d15fe:	4601                	li	a2,0
+    520d1600:	4681                	li	a3,0
+    520d1602:	4701                	li	a4,0
+    520d1604:	4781                	li	a5,0
+    520d1606:	02600513          	li	a0,38
+    520d160a:	aabff0ef          	jal	520d10b4 <invoke_syscall>
+    520d160e:	87aa                	mv	a5,a0
+    520d1610:	2781                	sext.w	a5,a5
+    520d1612:	853e                	mv	a0,a5
+    520d1614:	60e2                	ld	ra,24(sp)
+    520d1616:	6442                	ld	s0,16(sp)
+    520d1618:	6105                	addi	sp,sp,32
+    520d161a:	8082                	ret
+
+00000000520d161c <sys_semaphore_destroy>:
+    520d161c:	1101                	addi	sp,sp,-32
+    520d161e:	ec06                	sd	ra,24(sp)
+    520d1620:	e822                	sd	s0,16(sp)
+    520d1622:	1000                	addi	s0,sp,32
+    520d1624:	87aa                	mv	a5,a0
+    520d1626:	fef42623          	sw	a5,-20(s0)
+    520d162a:	fec42583          	lw	a1,-20(s0)
+    520d162e:	4601                	li	a2,0
+    520d1630:	4681                	li	a3,0
+    520d1632:	4701                	li	a4,0
+    520d1634:	4781                	li	a5,0
+    520d1636:	02700513          	li	a0,39
+    520d163a:	a7bff0ef          	jal	520d10b4 <invoke_syscall>
+    520d163e:	0001                	nop
+    520d1640:	60e2                	ld	ra,24(sp)
+    520d1642:	6442                	ld	s0,16(sp)
+    520d1644:	6105                	addi	sp,sp,32
+    520d1646:	8082                	ret
+
+00000000520d1648 <sys_mbox_open>:
+    520d1648:	1101                	addi	sp,sp,-32
+    520d164a:	ec06                	sd	ra,24(sp)
+    520d164c:	e822                	sd	s0,16(sp)
+    520d164e:	1000                	addi	s0,sp,32
+    520d1650:	fea43423          	sd	a0,-24(s0)
+    520d1654:	fe843583          	ld	a1,-24(s0)
+    520d1658:	4601                	li	a2,0
+    520d165a:	4681                	li	a3,0
+    520d165c:	4701                	li	a4,0
+    520d165e:	4781                	li	a5,0
+    520d1660:	03400513          	li	a0,52
+    520d1664:	a51ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1668:	87aa                	mv	a5,a0
+    520d166a:	2781                	sext.w	a5,a5
+    520d166c:	853e                	mv	a0,a5
+    520d166e:	60e2                	ld	ra,24(sp)
+    520d1670:	6442                	ld	s0,16(sp)
+    520d1672:	6105                	addi	sp,sp,32
+    520d1674:	8082                	ret
+
+00000000520d1676 <sys_mbox_close>:
+    520d1676:	1101                	addi	sp,sp,-32
+    520d1678:	ec06                	sd	ra,24(sp)
+    520d167a:	e822                	sd	s0,16(sp)
+    520d167c:	1000                	addi	s0,sp,32
+    520d167e:	87aa                	mv	a5,a0
+    520d1680:	fef42623          	sw	a5,-20(s0)
+    520d1684:	fec42583          	lw	a1,-20(s0)
+    520d1688:	4601                	li	a2,0
+    520d168a:	4681                	li	a3,0
+    520d168c:	4701                	li	a4,0
+    520d168e:	4781                	li	a5,0
+    520d1690:	03500513          	li	a0,53
+    520d1694:	a21ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1698:	0001                	nop
+    520d169a:	60e2                	ld	ra,24(sp)
+    520d169c:	6442                	ld	s0,16(sp)
+    520d169e:	6105                	addi	sp,sp,32
+    520d16a0:	8082                	ret
+
+00000000520d16a2 <sys_mbox_send>:
+    520d16a2:	1101                	addi	sp,sp,-32
+    520d16a4:	ec06                	sd	ra,24(sp)
+    520d16a6:	e822                	sd	s0,16(sp)
+    520d16a8:	1000                	addi	s0,sp,32
+    520d16aa:	87aa                	mv	a5,a0
+    520d16ac:	feb43023          	sd	a1,-32(s0)
+    520d16b0:	8732                	mv	a4,a2
+    520d16b2:	fef42623          	sw	a5,-20(s0)
+    520d16b6:	87ba                	mv	a5,a4
+    520d16b8:	fef42423          	sw	a5,-24(s0)
+    520d16bc:	fec42583          	lw	a1,-20(s0)
+    520d16c0:	fe043603          	ld	a2,-32(s0)
+    520d16c4:	fe842683          	lw	a3,-24(s0)
+    520d16c8:	4701                	li	a4,0
+    520d16ca:	4781                	li	a5,0
+    520d16cc:	03600513          	li	a0,54
+    520d16d0:	9e5ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d16d4:	87aa                	mv	a5,a0
+    520d16d6:	2781                	sext.w	a5,a5
+    520d16d8:	853e                	mv	a0,a5
+    520d16da:	60e2                	ld	ra,24(sp)
+    520d16dc:	6442                	ld	s0,16(sp)
+    520d16de:	6105                	addi	sp,sp,32
+    520d16e0:	8082                	ret
+
+00000000520d16e2 <sys_mbox_recv>:
+    520d16e2:	1101                	addi	sp,sp,-32
+    520d16e4:	ec06                	sd	ra,24(sp)
+    520d16e6:	e822                	sd	s0,16(sp)
+    520d16e8:	1000                	addi	s0,sp,32
+    520d16ea:	87aa                	mv	a5,a0
+    520d16ec:	feb43023          	sd	a1,-32(s0)
+    520d16f0:	8732                	mv	a4,a2
+    520d16f2:	fef42623          	sw	a5,-20(s0)
+    520d16f6:	87ba                	mv	a5,a4
+    520d16f8:	fef42423          	sw	a5,-24(s0)
+    520d16fc:	fec42583          	lw	a1,-20(s0)
+    520d1700:	fe043603          	ld	a2,-32(s0)
+    520d1704:	fe842683          	lw	a3,-24(s0)
+    520d1708:	4701                	li	a4,0
+    520d170a:	4781                	li	a5,0
+    520d170c:	03700513          	li	a0,55
+    520d1710:	9a5ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1714:	87aa                	mv	a5,a0
+    520d1716:	2781                	sext.w	a5,a5
+    520d1718:	853e                	mv	a0,a5
+    520d171a:	60e2                	ld	ra,24(sp)
+    520d171c:	6442                	ld	s0,16(sp)
+    520d171e:	6105                	addi	sp,sp,32
+    520d1720:	8082                	ret
+
+00000000520d1722 <sys_exec_affinity>:
+    520d1722:	7179                	addi	sp,sp,-48
+    520d1724:	f406                	sd	ra,40(sp)
+    520d1726:	f022                	sd	s0,32(sp)
+    520d1728:	1800                	addi	s0,sp,48
+    520d172a:	fea43423          	sd	a0,-24(s0)
+    520d172e:	87ae                	mv	a5,a1
+    520d1730:	fcc43c23          	sd	a2,-40(s0)
+    520d1734:	8736                	mv	a4,a3
+    520d1736:	fef42223          	sw	a5,-28(s0)
+    520d173a:	87ba                	mv	a5,a4
+    520d173c:	fef42023          	sw	a5,-32(s0)
+    520d1740:	fe843583          	ld	a1,-24(s0)
+    520d1744:	fe442603          	lw	a2,-28(s0)
+    520d1748:	fd843683          	ld	a3,-40(s0)
+    520d174c:	fe046703          	lwu	a4,-32(s0)
+    520d1750:	4781                	li	a5,0
+    520d1752:	03900513          	li	a0,57
+    520d1756:	95fff0ef          	jal	520d10b4 <invoke_syscall>
+    520d175a:	87aa                	mv	a5,a0
+    520d175c:	2781                	sext.w	a5,a5
+    520d175e:	853e                	mv	a0,a5
+    520d1760:	70a2                	ld	ra,40(sp)
+    520d1762:	7402                	ld	s0,32(sp)
+    520d1764:	6145                	addi	sp,sp,48
+    520d1766:	8082                	ret
+
+00000000520d1768 <sys_set_affinity>:
+    520d1768:	1101                	addi	sp,sp,-32
+    520d176a:	ec06                	sd	ra,24(sp)
+    520d176c:	e822                	sd	s0,16(sp)
+    520d176e:	1000                	addi	s0,sp,32
+    520d1770:	87aa                	mv	a5,a0
+    520d1772:	872e                	mv	a4,a1
+    520d1774:	fef42623          	sw	a5,-20(s0)
+    520d1778:	87ba                	mv	a5,a4
+    520d177a:	fef42423          	sw	a5,-24(s0)
+    520d177e:	fec42583          	lw	a1,-20(s0)
+    520d1782:	fe846603          	lwu	a2,-24(s0)
+    520d1786:	4681                	li	a3,0
+    520d1788:	4701                	li	a4,0
+    520d178a:	4781                	li	a5,0
+    520d178c:	03a00513          	li	a0,58
+    520d1790:	925ff0ef          	jal	520d10b4 <invoke_syscall>
+    520d1794:	87aa                	mv	a5,a0
+    520d1796:	2781                	sext.w	a5,a5
+    520d1798:	853e                	mv	a0,a5
+    520d179a:	60e2                	ld	ra,24(sp)
+    520d179c:	6442                	ld	s0,16(sp)
+    520d179e:	6105                	addi	sp,sp,32
+    520d17a0:	8082                	ret
+
+00000000520d17a2 <clock>:
+    520d17a2:	1141                	addi	sp,sp,-16
+    520d17a4:	e406                	sd	ra,8(sp)
+    520d17a6:	e022                	sd	s0,0(sp)
+    520d17a8:	0800                	addi	s0,sp,16
+    520d17aa:	a9fff0ef          	jal	520d1248 <sys_get_tick>
+    520d17ae:	87aa                	mv	a5,a0
+    520d17b0:	853e                	mv	a0,a5
+    520d17b2:	60a2                	ld	ra,8(sp)
+    520d17b4:	6402                	ld	s0,0(sp)
+    520d17b6:	0141                	addi	sp,sp,16
+    520d17b8:	8082                	ret

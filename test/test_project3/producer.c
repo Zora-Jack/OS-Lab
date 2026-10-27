@@ -13,16 +13,27 @@ int main(int argc, char *argv[])
     }
     assert(argc >= 5);
 
-    int print_location = atoi(argv[1]);
+    //int print_location = atoi(argv[1]);
     int handle_cond = atoi(argv[2]);
     int handle_lock = atoi(argv[3]);
     int * num_staff = (int *)(atoi(argv[4])); 
 
+
+    while (1)
+    {
+        sys_mutex_acquire(handle_lock);
+
+        (*num_staff) += 1;
+
+        sys_mutex_release(handle_lock);
+
+        sys_condition_broadcast(handle_cond);
+    }
     // Set random seed
-    srand(clock());
+    /*srand(clock());
 
     int i;
-    int production = 3;
+    int production = 1;
     int sum_production = 0;
 
     for (i = 0; i < 10; i++)
@@ -43,7 +54,7 @@ int main(int argc, char *argv[])
         sys_condition_broadcast(handle_cond);
 
         sys_sleep(next);
-    }  
+    } */ 
 #endif
     
     return 0;

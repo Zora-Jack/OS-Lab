@@ -756,6 +756,24 @@
   },
   {
     "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/fly.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./tiny_libc/include",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/fly.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
     "file": "/home/stu/OSLab-RISC-V/Project/Project1/test/test_project3/producer.c",
     "arguments": [
       "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
