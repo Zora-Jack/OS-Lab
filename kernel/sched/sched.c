@@ -306,7 +306,7 @@ static void terminate_process_locked(pcb_t *target){
     
     target->status=TASK_EXITED;
     
-    release_process_locks_sched_locked(target->pid);
+    release_process_locks_locked(target->pid);
 
     while (!list_empty(&target->wait_list))
     {
@@ -436,16 +436,29 @@ void do_unblock(list_node_t *pcb_node){
     unlock_sched();
 }
 
+/* Caller holds sched_lock; returns with it held. */
+int wake_one_locked(list_head *queue)
+{
+    if (list_empty(queue))
+        return 0;
+
+    unblock_locked(queue->next);
+    return 1;
+}
+
+/* Caller holds sched_lock; returns with it held. */
+void wake_all_locked(list_head *queue)
+{
+    while (!list_empty(queue)) {
+        unblock_locked(queue->next);
+    }
+}
+
 /* Caller must not hold sched_lock. Returns 1 if a task was woken. */
 int wake_one(list_head *queue)
 {
-    int woke = 0;
-
     lock_sched();
-    if (!list_empty(queue)) {
-        unblock_locked(queue->next);
-        woke = 1;
-    }
+    int woke = wake_one_locked(queue);
     unlock_sched();
     return woke;
 }
@@ -454,9 +467,7 @@ int wake_one(list_head *queue)
 void wake_all(list_head *queue)
 {
     lock_sched();
-    while (!list_empty(queue)) {
-        unblock_locked(queue->next);
-    }
+    wake_all_locked(queue);
     unlock_sched();
 }
 

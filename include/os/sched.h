@@ -129,6 +129,8 @@ void block_locked(list_node_t *node,list_head *queue);
 
 /* Caller must hold sched_lock; these helpers do not release it. */
 void unblock_locked(list_node_t *);
+int wake_one_locked(list_head *queue);
+void wake_all_locked(list_head *queue);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);

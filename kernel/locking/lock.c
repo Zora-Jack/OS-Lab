@@ -4,6 +4,13 @@
 #include <atomic.h>
 #include <os/string.h>
 
+/* Runtime do_* entry points acquire sched_lock with local interrupts disabled.
+ * All *_locked helpers require it and return with it held after resumption.
+ * block_locked transfers the lock across a context switch. The outer entry
+ * point releases it; first-run tasks use first_run_entry.
+ * init_* below are boot-only, before other harts can access these objects.
+ * Raw spin_lock_* primitives must never acquire sched_lock themselves.
+ */
 mutex_lock_t mlocks[LOCK_NUM];
 barrier_t barriers[BARRIER_NUM];
 condition_t conditions[CONDITION_NUM];
@@ -54,7 +61,7 @@ void spin_lock_release(spin_lock_t *lock)
     atomic_swap(UNLOCKED,(ptr_t)&lock->status);
 }
 
-int do_mutex_lock_init(int key)
+static int mutex_lock_init_locked(int key)
 {
     /* TODO: [p2-task2] initialize mutex lock */
     for (int i=0;i<mutex_count;i++){
@@ -71,25 +78,40 @@ int do_mutex_lock_init(int key)
 
     return mutex_count++;
 }
-static void acquire_mutex(mutex_lock_t *mutex){
+
+int do_mutex_lock_init(int key)
+{
+    lock_sched();
+    int result = mutex_lock_init_locked(key);
+    unlock_sched();
+    return result;
+}
+static void acquire_mutex_locked(mutex_lock_t *mutex){
     while (!spin_lock_try_acquire(&mutex->lock)){
-        do_block(&current_running->list,&mutex->block_queue);
+        block_locked(&current_running->list,&mutex->block_queue);
         
     }
     mutex->owner_pid= current_running->pid;
 }
 
-void do_mutex_lock_acquire(int mlock_idx)
+static void mutex_lock_acquire_locked(int mlock_idx)
 {
     /* TODO: [p2-task2] acquire mutex lock */
     if (mlock_idx < 0 || mlock_idx >= mutex_count) {
         return;
     }
     mutex_lock_t *mutex = &mlocks[mlock_idx];
-    acquire_mutex(mutex);
+    acquire_mutex_locked(mutex);
 }
 
-static void release_mutex_sched_locked(mutex_lock_t *mutex){
+void do_mutex_lock_acquire(int mlock_idx)
+{
+    lock_sched();
+    mutex_lock_acquire_locked(mlock_idx);
+    unlock_sched();
+}
+
+static void release_mutex_locked(mutex_lock_t *mutex){
     mutex->owner_pid=0;
     spin_lock_release(&mutex->lock);
 
@@ -98,32 +120,34 @@ static void release_mutex_sched_locked(mutex_lock_t *mutex){
     }
 }
 
-static void release_mutex(mutex_lock_t *mutex){
-    lock_sched();
-    release_mutex_sched_locked(mutex);
-    unlock_sched();
-}
 
-void do_mutex_lock_release(int mlock_idx)
+static void mutex_lock_release_locked(int mlock_idx)
 {
     /* TODO: [p2-task2] release mutex lock */
-    mutex_lock_t *mutex=&mlocks[mlock_idx];
     if (mlock_idx < 0 || mlock_idx >= mutex_count) {
         return;
     }
+    mutex_lock_t *mutex=&mlocks[mlock_idx];
     if (mutex->owner_pid!=current_running->pid){
         return;
     }
 
-    release_mutex(mutex);
+    release_mutex_locked(mutex);
 }
-void release_process_locks_sched_locked(pid_t pid){
+
+void do_mutex_lock_release(int mlock_idx)
+{
+    lock_sched();
+    mutex_lock_release_locked(mlock_idx);
+    unlock_sched();
+}
+void release_process_locks_locked(pid_t pid){
     if (pid<=0){
         return;
     }
     for(int i=0;i<mutex_count;i++){
         if (mlocks[i].owner_pid==pid){
-            release_mutex_sched_locked(&mlocks[i]);
+            release_mutex_locked(&mlocks[i]);
         }
     }
 }
@@ -136,7 +160,8 @@ void init_barriers(void){
         barriers[i].used=0;
     }
 }
-int do_barrier_init(int key, int goal){
+static int barrier_init_locked(int key, int goal)
+{
     if (goal<=0){
         return -1;
     }
@@ -169,7 +194,16 @@ int do_barrier_init(int key, int goal){
     return free_slot;
 }
 
-void do_barrier_wait(int bar_idx){
+int do_barrier_init(int key, int goal)
+{
+    lock_sched();
+    int result = barrier_init_locked(key, goal);
+    unlock_sched();
+    return result;
+}
+
+static void barrier_wait_locked(int bar_idx)
+{
     if (bar_idx < 0 || bar_idx >= BARRIER_NUM) {
         return;
     }
@@ -182,13 +216,21 @@ void do_barrier_wait(int bar_idx){
     if (barrier->arrive==barrier->goal){
         barrier->arrive=0;
         barrier->generations+=1;
-        wake_all(&barrier->block_queue);
+        wake_all_locked(&barrier->block_queue);
     }
     else{
-        do_block(&current_running->list, &barrier->block_queue);
+        block_locked(&current_running->list, &barrier->block_queue);
     }
 }
-void do_barrier_destroy(int bar_idx){
+
+void do_barrier_wait(int bar_idx)
+{
+    lock_sched();
+    barrier_wait_locked(bar_idx);
+    unlock_sched();
+}
+static void barrier_destroy_locked(int bar_idx)
+{
     if (bar_idx < 0 || bar_idx >= BARRIER_NUM) {
         return;
     }
@@ -197,12 +239,19 @@ void do_barrier_destroy(int bar_idx){
     if (!barrier->used) {
         return;
     }
-    wake_all(&barrier->block_queue);
+    wake_all_locked(&barrier->block_queue);
     barrier->arrive=0;
     barrier->goal=0;
     barrier->generations=0;
     barrier->key=0;
     barrier->used=0;
+}
+
+void do_barrier_destroy(int bar_idx)
+{
+    lock_sched();
+    barrier_destroy_locked(bar_idx);
+    unlock_sched();
 }
 
 void init_conditions(void){
@@ -212,7 +261,8 @@ void init_conditions(void){
         conditions[i].used=0;
     }
 }
-int do_condition_init(int key){
+static int condition_init_locked(int key)
+{
     int free_slot=-1;
     for (int i=0;i<CONDITION_NUM;i++){
         if (!conditions[i].used) {
@@ -235,12 +285,21 @@ int do_condition_init(int key){
     list_init(&conditions[free_slot].block_queue);
     return free_slot;
 }
-static void wait_condition(condition_t *cond,mutex_lock_t *mutex){
-    release_mutex(mutex);
-     do_block(&current_running->list,&cond->block_queue);
-    acquire_mutex(mutex);
+
+int do_condition_init(int key)
+{
+    lock_sched();
+    int result = condition_init_locked(key);
+    unlock_sched();
+    return result;
 }
-void do_condition_wait(int cond_idx, int mutex_idx){
+static void wait_condition_locked(condition_t *cond,mutex_lock_t *mutex){
+    release_mutex_locked(mutex);
+     block_locked(&current_running->list,&cond->block_queue);
+    acquire_mutex_locked(mutex);
+}
+static void condition_wait_locked(int cond_idx, int mutex_idx)
+{
     if (cond_idx <0 || cond_idx>=CONDITION_NUM){
         return;
     }
@@ -255,10 +314,18 @@ void do_condition_wait(int cond_idx, int mutex_idx){
     if (lock->owner_pid!=current_running->pid){
         return;
     }
-    wait_condition(cond,lock);
+    wait_condition_locked(cond,lock);
     
 }
-void do_condition_signal(int cond_idx){
+
+void do_condition_wait(int cond_idx, int mutex_idx)
+{
+    lock_sched();
+    condition_wait_locked(cond_idx, mutex_idx);
+    unlock_sched();
+}
+static void condition_signal_locked(int cond_idx)
+{
     if (cond_idx <0 || cond_idx>=CONDITION_NUM){
         return;
     }
@@ -267,12 +334,20 @@ void do_condition_signal(int cond_idx){
     if(!cond->used){
         return;
     }
-    wake_one(&cond->block_queue);
+    wake_one_locked(&cond->block_queue);
 }
-static void broadcast_condition(condition_t *cond){
-    wake_all(&cond->block_queue);
+
+void do_condition_signal(int cond_idx)
+{
+    lock_sched();
+    condition_signal_locked(cond_idx);
+    unlock_sched();
 }
-void do_condition_broadcast(int cond_idx){
+static void broadcast_condition_locked(condition_t *cond){
+    wake_all_locked(&cond->block_queue);
+}
+static void condition_broadcast_locked(int cond_idx)
+{
     if (cond_idx <0 || cond_idx>=CONDITION_NUM){
         return;
     }
@@ -281,9 +356,17 @@ void do_condition_broadcast(int cond_idx){
     if(!cond->used){
         return;
     }
-    broadcast_condition(cond);
+    broadcast_condition_locked(cond);
 }
-void do_condition_destroy(int cond_idx){
+
+void do_condition_broadcast(int cond_idx)
+{
+    lock_sched();
+    condition_broadcast_locked(cond_idx);
+    unlock_sched();
+}
+static void condition_destroy_locked(int cond_idx)
+{
     if (cond_idx <0 || cond_idx>=CONDITION_NUM){
         return;
     }
@@ -292,9 +375,16 @@ void do_condition_destroy(int cond_idx){
     if(!cond->used){
         return;
     }
-    wake_all(&cond->block_queue);
+    wake_all_locked(&cond->block_queue);
     cond->key=0;
     cond->used=0;
+}
+
+void do_condition_destroy(int cond_idx)
+{
+    lock_sched();
+    condition_destroy_locked(cond_idx);
+    unlock_sched();
 }
 
 void init_semaphores(void){
@@ -305,7 +395,8 @@ void init_semaphores(void){
         semaphores[i].generation=0;
     }
 }
-int do_semaphore_init(int key, int init){
+static int semaphore_init_locked(int key, int init)
+{
     if (init <0){
         return -1;
     }
@@ -332,7 +423,16 @@ int do_semaphore_init(int key, int init){
     list_init(&semaphores[free_slot].block_queue);
     return free_slot;
 }
-void do_semaphore_up(int sema_idx){
+
+int do_semaphore_init(int key, int init)
+{
+    lock_sched();
+    int result = semaphore_init_locked(key, init);
+    unlock_sched();
+    return result;
+}
+static void semaphore_up_locked(int sema_idx)
+{
     if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
         return;
     }
@@ -344,9 +444,17 @@ void do_semaphore_up(int sema_idx){
         return;
     }
     sema->value++;
-    wake_one(&sema->block_queue);
+    wake_one_locked(&sema->block_queue);
 }
-int do_semaphore_down(int sema_idx){
+
+void do_semaphore_up(int sema_idx)
+{
+    lock_sched();
+    semaphore_up_locked(sema_idx);
+    unlock_sched();
+}
+static int semaphore_down_locked(int sema_idx)
+{
     if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
         return SEMA_INVALID;
     }
@@ -364,11 +472,20 @@ int do_semaphore_down(int sema_idx){
             sema->value--;
             return SEMA_OK;
         }
-        do_block(&current_running->list,&sema->block_queue);
+        block_locked(&current_running->list,&sema->block_queue);
     }
 
 }
-void do_semaphore_destroy(int sema_idx){
+
+int do_semaphore_down(int sema_idx)
+{
+    lock_sched();
+    int result = semaphore_down_locked(sema_idx);
+    unlock_sched();
+    return result;
+}
+static void semaphore_destroy_locked(int sema_idx)
+{
     if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
         return;
     }
@@ -377,10 +494,17 @@ void do_semaphore_destroy(int sema_idx){
         return;
     }
     sema->used=0;
-    wake_all(&sema->block_queue);
+    wake_all_locked(&sema->block_queue);
     sema->key=0;
     sema->value=0;
     
+}
+
+void do_semaphore_destroy(int sema_idx)
+{
+    lock_sched();
+    semaphore_destroy_locked(sema_idx);
+    unlock_sched();
 }
 
 
@@ -407,7 +531,8 @@ void init_mbox(void){
         mbox->ref_count=0;
     }
 }
-int do_mbox_open(char *name){
+static int mbox_open_locked(char *name)
+{
     if(name==NULL){
         return -1;
     }
@@ -450,7 +575,16 @@ int do_mbox_open(char *name){
     mbox->used=1;
     return free_slot;
 }
-void do_mbox_close(int mbox_idx){
+
+int do_mbox_open(char *name)
+{
+    lock_sched();
+    int result = mbox_open_locked(name);
+    unlock_sched();
+    return result;
+}
+static void mbox_close_locked(int mbox_idx)
+{
     if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
         return;
     }
@@ -459,9 +593,9 @@ void do_mbox_close(int mbox_idx){
         return;
     }
     uint64_t gen=mbox->generation;
-    acquire_mutex(&mbox->mutex);
+    acquire_mutex_locked(&mbox->mutex);
     if (!mbox->used || mbox->generation!=gen){
-        release_mutex(&mbox->mutex);
+        release_mutex_locked(&mbox->mutex);
         return;
     }
     mbox->ref_count--;
@@ -471,12 +605,20 @@ void do_mbox_close(int mbox_idx){
         mbox->name[0]='\0';
         mbox->read_pos=0;
         mbox->write_pos=0;
-        broadcast_condition(&mbox->can_read);
-        broadcast_condition(&mbox->can_write);
+        broadcast_condition_locked(&mbox->can_read);
+        broadcast_condition_locked(&mbox->can_write);
     }
-    release_mutex(&mbox->mutex);
+    release_mutex_locked(&mbox->mutex);
 }
-int do_mbox_send(int mbox_idx, void * msg, int msg_length){
+
+void do_mbox_close(int mbox_idx)
+{
+    lock_sched();
+    mbox_close_locked(mbox_idx);
+    unlock_sched();
+}
+static int mbox_send_locked(int mbox_idx, void * msg, int msg_length)
+{
     if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
         return -1;
     }
@@ -496,11 +638,11 @@ int do_mbox_send(int mbox_idx, void * msg, int msg_length){
 
     
     uint64_t gen=mbox->generation;
-    acquire_mutex(&mbox->mutex);
+    acquire_mutex_locked(&mbox->mutex);
     int blocked_count=0;
     for (;;){
         if (!mbox->used || mbox->generation!=gen){
-            release_mutex(&mbox->mutex);
+            release_mutex_locked(&mbox->mutex);
             return -1;
         }
         
@@ -508,7 +650,7 @@ int do_mbox_send(int mbox_idx, void * msg, int msg_length){
             break;
         }
         blocked_count++;
-        wait_condition(&mbox->can_write,&mbox->mutex);
+        wait_condition_locked(&mbox->can_write,&mbox->mutex);
     }
 
     const char *src=(const char*)msg;
@@ -518,12 +660,21 @@ int do_mbox_send(int mbox_idx, void * msg, int msg_length){
     }
     mbox->data_size+=msg_length;
 
-    broadcast_condition(&mbox->can_read);
-    release_mutex(&mbox->mutex);
+    broadcast_condition_locked(&mbox->can_read);
+    release_mutex_locked(&mbox->mutex);
     return blocked_count;
     
 }
-int do_mbox_recv(int mbox_idx, void * msg, int msg_length){
+
+int do_mbox_send(int mbox_idx, void * msg, int msg_length)
+{
+    lock_sched();
+    int result = mbox_send_locked(mbox_idx, msg, msg_length);
+    unlock_sched();
+    return result;
+}
+static int mbox_recv_locked(int mbox_idx, void * msg, int msg_length)
+{
     if (mbox_idx<0 || mbox_idx>=MBOX_NUM){
         return -1;
     }
@@ -543,11 +694,11 @@ int do_mbox_recv(int mbox_idx, void * msg, int msg_length){
 
 
     uint64_t gen=mbox->generation;
-    acquire_mutex(&mbox->mutex);
+    acquire_mutex_locked(&mbox->mutex);
     int blocked_count=0;
     for (;;){
         if (!mbox->used || mbox->generation!=gen){
-            release_mutex(&mbox->mutex);
+            release_mutex_locked(&mbox->mutex);
             return -1;
         }
         
@@ -555,7 +706,7 @@ int do_mbox_recv(int mbox_idx, void * msg, int msg_length){
             break;
         }
         blocked_count++;
-        wait_condition(&mbox->can_read,&mbox->mutex);
+        wait_condition_locked(&mbox->can_read,&mbox->mutex);
     }
 
     char *dst = (char *)msg;
@@ -565,7 +716,15 @@ int do_mbox_recv(int mbox_idx, void * msg, int msg_length){
     }
     mbox->data_size-=msg_length;
 
-    broadcast_condition(&mbox->can_write);
-    release_mutex(&mbox->mutex);
+    broadcast_condition_locked(&mbox->can_write);
+    release_mutex_locked(&mbox->mutex);
     return blocked_count;
+}
+
+int do_mbox_recv(int mbox_idx, void * msg, int msg_length)
+{
+    lock_sched();
+    int result = mbox_recv_locked(mbox_idx, msg, msg_length);
+    unlock_sched();
+    return result;
 }
