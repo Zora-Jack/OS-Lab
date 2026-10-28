@@ -89,14 +89,21 @@ void do_mutex_lock_acquire(int mlock_idx)
     acquire_mutex(mutex);
 }
 
-static void release_mutex(mutex_lock_t *mutex){
+static void release_mutex_sched_locked(mutex_lock_t *mutex){
     mutex->owner_pid=0;
     spin_lock_release(&mutex->lock);
 
     if (!list_empty(&mutex->block_queue)){
-        do_unblock(mutex->block_queue.next);
+        unblock_locked(mutex->block_queue.next);
     }
 }
+
+static void release_mutex(mutex_lock_t *mutex){
+    lock_sched();
+    release_mutex_sched_locked(mutex);
+    unlock_sched();
+}
+
 void do_mutex_lock_release(int mlock_idx)
 {
     /* TODO: [p2-task2] release mutex lock */
@@ -110,16 +117,17 @@ void do_mutex_lock_release(int mlock_idx)
 
     release_mutex(mutex);
 }
-void release_process_locks(pid_t pid){
+void release_process_locks_sched_locked(pid_t pid){
     if (pid<=0){
         return;
     }
     for(int i=0;i<mutex_count;i++){
         if (mlocks[i].owner_pid==pid){
-            release_mutex(&mlocks[i]);
+            release_mutex_sched_locked(&mlocks[i]);
         }
     }
 }
+
 
 void init_barriers(void){
     for (int i=0;i<BARRIER_NUM;i++){

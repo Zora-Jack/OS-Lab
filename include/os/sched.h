@@ -117,10 +117,18 @@ extern pid_t process_id;
 extern pcb_t idle_pcb[NR_CPUS];
 extern const ptr_t pid0_stack;
 extern void ret_from_exception(void);
+extern void first_run_entry(void);
 
 extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
+
+void lock_sched(void);
+void unlock_sched(void);
+void block_locked(list_node_t *node,list_head *queue);
+
+/* Caller must hold sched_lock; these helpers do not release it. */
+void unblock_locked(list_node_t *);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);

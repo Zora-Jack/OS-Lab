@@ -1,5 +1,6 @@
 #include <os/list.h>
 #include <os/sched.h>
+#include <os/time.h>
 #include <type.h>
 
 uint64_t time_elapsed = 0;
@@ -31,7 +32,7 @@ void latency(uint64_t time)
     return;
 }
 
-void check_sleeping(void)
+void check_sleeping_locked(void)
 {
     // TODO: [p2-task3] Pick out tasks that should wake up from the sleep queue
     uint64_t now=get_timer();
@@ -41,8 +42,13 @@ void check_sleeping(void)
         list_node_t *next = node->next;
         pcb_t *task=pcb_from_node(node);
         if (task->wakeup_time<=now){
-            do_unblock(node);
+            unblock_locked(node);
         }
         node=next;
     }
+}
+void check_sleeping(void){
+    lock_sched();
+    check_sleeping_locked();
+    unlock_sched();
 }

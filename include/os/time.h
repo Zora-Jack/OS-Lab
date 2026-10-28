@@ -41,5 +41,7 @@ extern uint64_t get_time_base(void);
 extern void latency(uint64_t time);
 
 extern void check_sleeping(void);
+/* Caller must hold sched_lock; returns with it held. */
+extern void check_sleeping_locked(void);
 
 #endif

@@ -211,6 +211,11 @@ ENTRY(switch_to)
   addi sp, sp, SWITCH_TO_SIZE
   jr ra
 ENDPROC(switch_to)
+//第一次进入调度要解锁sched
+ENTRY(first_run_entry)
+ call unlock_sched
+ j ret_from_exception
+ENDPROC(first_run_entry)
 
 ENTRY(ret_from_exception)
   /* TODO: [p2-task3] restore context via provided macro and return to sepc */
