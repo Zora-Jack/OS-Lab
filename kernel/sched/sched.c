@@ -436,6 +436,30 @@ void do_unblock(list_node_t *pcb_node){
     unlock_sched();
 }
 
+/* Caller must not hold sched_lock. Returns 1 if a task was woken. */
+int wake_one(list_head *queue)
+{
+    int woke = 0;
+
+    lock_sched();
+    if (!list_empty(queue)) {
+        unblock_locked(queue->next);
+        woke = 1;
+    }
+    unlock_sched();
+    return woke;
+}
+
+/* Caller must not hold sched_lock. */
+void wake_all(list_head *queue)
+{
+    lock_sched();
+    while (!list_empty(queue)) {
+        unblock_locked(queue->next);
+    }
+    unlock_sched();
+}
+
 long do_set_sche_workload(int workload)
 {
      if (workload <= 0) {

@@ -132,6 +132,9 @@ void unblock_locked(list_node_t *);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);
+/* Caller must not hold sched_lock; queue inspection and wakeup are atomic. */
+int wake_one(list_head *queue);
+void wake_all(list_head *queue);
 /* 从 PCB 的链表节点获取所属 PCB。 */
 static inline pcb_t *pcb_from_node(list_node_t *node)
 {

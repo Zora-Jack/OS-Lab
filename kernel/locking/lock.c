@@ -182,9 +182,7 @@ void do_barrier_wait(int bar_idx){
     if (barrier->arrive==barrier->goal){
         barrier->arrive=0;
         barrier->generations+=1;
-        while (!list_empty(&barrier->block_queue)){
-            do_unblock(barrier->block_queue.next);
-        }
+        wake_all(&barrier->block_queue);
     }
     else{
         do_block(&current_running->list, &barrier->block_queue);
@@ -199,9 +197,7 @@ void do_barrier_destroy(int bar_idx){
     if (!barrier->used) {
         return;
     }
-    while (!list_empty(&barrier->block_queue)){
-            do_unblock(barrier->block_queue.next);
-    }
+    wake_all(&barrier->block_queue);
     barrier->arrive=0;
     barrier->goal=0;
     barrier->generations=0;
@@ -271,14 +267,10 @@ void do_condition_signal(int cond_idx){
     if(!cond->used){
         return;
     }
-    if (!list_empty(&cond->block_queue)){
-        do_unblock(cond->block_queue.next);
-    }
+    wake_one(&cond->block_queue);
 }
 static void broadcast_condition(condition_t *cond){
-    while (!list_empty(&cond->block_queue)){
-        do_unblock(cond->block_queue.next);
-    }
+    wake_all(&cond->block_queue);
 }
 void do_condition_broadcast(int cond_idx){
     if (cond_idx <0 || cond_idx>=CONDITION_NUM){
@@ -300,9 +292,7 @@ void do_condition_destroy(int cond_idx){
     if(!cond->used){
         return;
     }
-    while (!list_empty(&cond->block_queue)){
-        do_unblock(cond->block_queue.next);
-    }
+    wake_all(&cond->block_queue);
     cond->key=0;
     cond->used=0;
 }
@@ -354,9 +344,7 @@ void do_semaphore_up(int sema_idx){
         return;
     }
     sema->value++;
-    if (!list_empty(&sema->block_queue)){
-        do_unblock(sema->block_queue.next);
-    }
+    wake_one(&sema->block_queue);
 }
 int do_semaphore_down(int sema_idx){
     if (sema_idx <0 || sema_idx>=SEMAPHORE_NUM){
@@ -389,9 +377,7 @@ void do_semaphore_destroy(int sema_idx){
         return;
     }
     sema->used=0;
-    while(!list_empty(&sema->block_queue)){
-        do_unblock(sema->block_queue.next);
-    }
+    wake_all(&sema->block_queue);
     sema->key=0;
     sema->value=0;
     
