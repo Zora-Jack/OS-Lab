@@ -73,6 +73,7 @@ void init_exception()
 
 void handle_other(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
+    /* Fatal diagnostics bypass screen state and potentially held locks. */
     char* reg_name[] = {
         "zero "," ra  "," sp  "," gp  "," tp  ",
         " t0  "," t1  "," t2  ","s0/fp"," s1  ",
@@ -84,13 +85,13 @@ void handle_other(regs_context_t *regs, uint64_t stval, uint64_t scause)
     };
     for (int i = 0; i < 32; i += 3) {
         for (int j = 0; j < 3 && i + j < 32; ++j) {
-            printk("%s : %016lx ",reg_name[i+j], regs->regs[i+j]);
+            printv("%s : %016lx ",reg_name[i+j], regs->regs[i+j]);
         }
-        printk("\n\r");
+        printv("\n\r");
     }
-    printk("sstatus: 0x%lx sbadaddr: 0x%lx scause: %lu\n\r",
+    printv("sstatus: 0x%lx sbadaddr: 0x%lx scause: %lu\n\r",
            regs->sstatus, regs->sbadaddr, regs->scause);
-    printk("sepc: 0x%lx\n\r", regs->sepc);
-    printk("tval: 0x%lx cause: 0x%lx\n", stval, scause);
+    printv("sepc: 0x%lx\n\r", regs->sepc);
+    printv("tval: 0x%lx cause: 0x%lx\n", stval, scause);
     assert(0);
 }

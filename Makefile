@@ -4,7 +4,8 @@
 
 PROJECT_IDX	= 3
 
-# biglock: kernel lock protects screen too; split: independent screen lock.
+# Screen protection only: biglock uses kernel_lock; split uses screen_lock.
+# Scheduling and synchronization use sched_lock in both modes.
 LOCK_MODE ?= split
 ifeq ($(LOCK_MODE),biglock)
 SCREEN_LOCK_SPLIT := 0

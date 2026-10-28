@@ -5,7 +5,8 @@
 
 static inline void _panic(const char* file_name,int lineno, const char* func_name)
 {
-    printk("Assertion failed at %s in %s:%d\n\r",
+    /* Panic may occur while a screen or kernel lock is already held. */
+    printv("Assertion failed at %s in %s:%d\n\r",
            func_name,file_name,lineno);
     for(;;);
 }

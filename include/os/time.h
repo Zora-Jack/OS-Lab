@@ -33,7 +33,6 @@
 #define TIMER_INTERVAL (time_base/TIMER_FRE)
 
 extern uint64_t time_base;
-extern uint64_t time_elapsed;
 
 extern uint64_t get_timer(void);
 extern uint64_t get_ticks(void);

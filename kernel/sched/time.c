@@ -3,15 +3,15 @@
 #include <os/time.h>
 #include <type.h>
 
-uint64_t time_elapsed = 0;
 uint64_t time_base = 0;
 
-uint64_t get_ticks()
+uint64_t get_ticks(void)
 {
+    uint64_t ticks;
     __asm__ __volatile__(
         "rdtime %0"
-        : "=r"(time_elapsed));
-    return time_elapsed;
+        : "=r"(ticks));
+    return ticks;
 }
 
 uint64_t get_timer()

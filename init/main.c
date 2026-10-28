@@ -224,7 +224,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
          * differential refresh can erase it when tests reuse these rows. */
         printk("[SMP] hart %lu initialization finished.\n",hartid);
         printk("[LOCK] mode=%s\n",
-               SCREEN_LOCK_SPLIT ? "split (kernel + screen)" : "biglock (kernel only)");
+               SCREEN_LOCK_SPLIT ? "split (sched + kernel + screen)" : "biglock (sched + kernel; screen uses kernel)");
         wakeup_other_hart();
     }
     else{

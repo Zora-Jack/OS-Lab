@@ -221,7 +221,6 @@ ENTRY(ret_from_exception)
   /* TODO: [p2-task3] restore context via provided macro and return to sepc */
   /* HINT: remember to check your sp, does it point to the right address? */
   fence.i
-  call unlock_kernel
   RESTORE_CONTEXT
   sret
 ENDPROC(ret_from_exception)
@@ -231,7 +230,7 @@ ENTRY(exception_handler_entry)
   /* TODO: [p2-task3] save context via the provided macro */
   SAVE_CONTEXT
 
-  call lock_kernel
+  /* Each handler acquires only the locks it needs. */
   /* TODO: [p2-task3] load ret_from_exception into $ra so that we can return to
    * ret_from_exception when interrupt_help complete.
    */
