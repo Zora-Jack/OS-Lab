@@ -160,6 +160,10 @@ static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_byt
     }
     return 1;
 }
+/* Creation path only: requires sched_lock and kernel_lock at runtime.
+ * Boot creation runs before secondary harts are released. Reclamation is
+ * deferred until a subsequent exec; the scheduler never frees pages.
+ */
 static void reap_exited_processes_locked(void){
     for (int i=0;i<NUM_MAX_TASK;i++){
         pcb_t *target = &pcb[i];
@@ -171,7 +175,11 @@ static void reap_exited_processes_locked(void){
         if (target->status!=TASK_EXITED){
             continue;
         }
-        if(current_running==target){
+        /* A task must have left its CPU before its stack can be freed.
+         * sched_lock stays held through switch_to, so another core cannot
+         * observe running_cpu == -1 until context saving has completed.
+         */
+        if(current_running==target || target->running_cpu != -1){
             continue;
         }
 
@@ -185,11 +193,6 @@ static void reap_exited_processes_locked(void){
     }
 }
 
-static void reap_exited_processes(void){
-    lock_sched();
-    reap_exited_processes_locked();
-    unlock_sched();
-}
 static void init_pcb_stack_locked(
     ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
     pcb_t *pcb,int argc, char **argv_base)
@@ -339,8 +342,7 @@ static pcb_t *pick_next_for_cpu(unsigned long cpu_id){
  * First-run tasks release it in first_run_entry instead. */
 static void scheduler_locked(void)
 {
-    // TODO: [p2-task3] Check sleep queue to wake up PCBs
-    reap_exited_processes_locked();
+    /* Reclaim exited tasks in the creation path, not while scheduling. */
     
     // 原加权调度的运行时间记账。
     // uint64_t now=get_ticks();
@@ -508,15 +510,32 @@ long do_set_sche_workload(int workload)
 
 void do_process_show(void)
 {
-    int index = 0;
-    printk("[Process Table]:\n");
-    for (int i = 0; i < NUM_MAX_TASK; i++) {
-        if (pcb[i].pid <= 0 || pcb[i].status == TASK_EXITED) {
-            continue;
-        }
+    struct process_snapshot {
+        pid_t pid;
+        task_status_t status;
+        uint32_t affinity_mask;
+        int running_cpu;
+    } snapshot[NUM_MAX_TASK];
+    int count = 0;
 
+    lock_sched();
+    for (int i = 0; i < NUM_MAX_TASK; i++) {
+        if (pcb[i].pid <= 0 || pcb[i].status == TASK_EXITED)
+            continue;
+
+        snapshot[count].pid = pcb[i].pid;
+        snapshot[count].status = pcb[i].status;
+        snapshot[count].affinity_mask = pcb[i].affinity_mask;
+        snapshot[count].running_cpu = pcb[i].running_cpu;
+        count++;
+    }
+    unlock_sched();
+
+    /* Print only copied fields, without holding sched_lock across screen I/O. */
+    printk("[Process Table]:\n");
+    for (int i = 0; i < count; i++) {
         const char *status;
-        switch (pcb[i].status) {
+        switch (snapshot[i].status) {
         case TASK_RUNNING:
             status = "RUNNING";
             break;
@@ -531,18 +550,24 @@ void do_process_show(void)
             break;
         }
 
-        /* Match guidebook Fig. P3-8; only RUNNING tasks have a current CPU.
-         * This printk supports trailing space padding for %7s. */
-        if (pcb[i].status == TASK_RUNNING) {
+        if (snapshot[i].status == TASK_RUNNING) {
             printk("[%d] PID : %2d  STATUS : %7s mask: 0x%x Running on core %d\n",
-                   index, pcb[i].pid, status,
-                   pcb[i].affinity_mask, pcb[i].running_cpu);
+                   i, snapshot[i].pid, status,
+                   snapshot[i].affinity_mask, snapshot[i].running_cpu);
         } else {
             printk("[%d] PID : %2d  STATUS : %7s mask: 0x%x\n",
-                   index, pcb[i].pid, status, pcb[i].affinity_mask);
+                   i, snapshot[i].pid, status, snapshot[i].affinity_mask);
         }
-        index++;
     }
+}
+
+/* Local interrupts must remain disabled so current_running stays current. */
+int current_task_kill_pending(void)
+{
+    lock_sched();
+    int pending = current_running->kill_pending;
+    unlock_sched();
+    return pending;
 }
 
 int kill_locked(pid_t pid){

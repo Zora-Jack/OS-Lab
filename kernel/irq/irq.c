@@ -42,7 +42,7 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     // Note: use bios_set_timer to reset the timer and remember to reschedule
     uint64_t next_tick=get_ticks()+TIMER_INTERVAL;
     bios_set_timer(next_tick);
-    if (current_running->kill_pending==1){
+    if (current_task_kill_pending()){
         do_exit();
     }
     else{

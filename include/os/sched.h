@@ -122,6 +122,8 @@ extern void first_run_entry(void);
 extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
+/* Caller must not hold sched_lock and must keep local interrupts disabled. */
+int current_task_kill_pending(void);
 
 void lock_sched(void);
 void unlock_sched(void);
