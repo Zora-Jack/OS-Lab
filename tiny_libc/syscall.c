@@ -273,4 +273,14 @@ int sys_set_affinity(pid_t pid, uint32_t mask)
         SYSCALL_SET_AFFINITY,
         pid, mask, IGNORE, IGNORE, IGNORE);
 }
+
+void* sys_shmpageget(int key)
+{
+    /* TODO: [p4-task4] call invoke_syscall to implement sys_shmpageget */
+}
+
+void sys_shmpagedt(void *addr)
+{
+    /* TODO: [p4-task4] call invoke_syscall to implement sys_shmpagedt */
+}
 /************************************************************/

@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 typedef int32_t pid_t;
-
+typedef pid_t pthread_t;
 
 void sys_sleep(uint32_t time);
 void sys_yield(void);
@@ -68,6 +68,11 @@ pid_t sys_exec_affinity(char *name, int argc, char **argv,
                        uint32_t mask);
 
 int sys_set_affinity(pid_t pid, uint32_t mask);
+
+/* TODO: [P4-task5] shmpageget/dt */
+/* shmpageget/dt */
+void* sys_shmpageget(int key);
+void sys_shmpagedt(void *addr);
 /************************************************************/
 
 #endif
