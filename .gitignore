@@ -1,3 +1,7 @@
 # Local performance captures and generated reports
 /perf-logs/
 /perf-results/
+
+# Build outputs
+/build/
+/build-*/
