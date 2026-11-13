@@ -13,6 +13,7 @@
 #define NORMAL_PAGE_SIZE (1lu << NORMAL_PAGE_SHIFT)
 #define LARGE_PAGE_SHIFT 21lu
 #define LARGE_PAGE_SIZE (1lu << LARGE_PAGE_SHIFT)
+#define KERNEL_DIRECT_MAP_OFFSET 0xffffffc000000000UL
 
 /*
  * Flush entire local TLB.  'sfence.vma' implicitly fences with the instruction
@@ -63,7 +64,8 @@ static inline void set_satp(
 #define _PAGE_DIRTY (1 << 7)    /* Set by hardware on any write */
 #define _PAGE_SOFT (1 << 8)     /* Reserved for software */
 
-#define _PAGE_PFN_SHIFT 10lu
+#define _PAGE_PFN_SHIFT 10lu    /*物理地址右移*/
+#define PTE_PFN_MASK ((1ULL << 44) - 1) /*PFN掩码*/
 
 #define VA_MASK ((1lu << 39) - 1)
 
@@ -76,42 +78,63 @@ typedef uint64_t PTE;
 static inline uintptr_t kva2pa(uintptr_t kva)
 {
     /* TODO: [P4-task1] */
+    return kva - KERNEL_DIRECT_MAP_OFFSET;
+
 }
 
 static inline uintptr_t pa2kva(uintptr_t pa)
 {
     /* TODO: [P4-task1] */
+    return pa + KERNEL_DIRECT_MAP_OFFSET; 
+}
+
+
+
+/* Get/Set page frame number of the `entry` */
+static inline long get_pfn(PTE entry)
+{
+    /* TODO: [P4-task1] */
+    return ((entry>>_PAGE_PFN_SHIFT)&PTE_PFN_MASK);
 }
 
 /* get physical page addr from PTE 'entry' */
 static inline uint64_t get_pa(PTE entry)
 {
     /* TODO: [P4-task1] */
+    return (uint64_t)get_pfn(entry)<<NORMAL_PAGE_SHIFT;
+
 }
 
-/* Get/Set page frame number of the `entry` */
-static inline long get_pfn(PTE entry)
-{
-    /* TODO: [P4-task1] */
-}
+
 static inline void set_pfn(PTE *entry, uint64_t pfn)
 {
     /* TODO: [P4-task1] */
+    uint64_t field_mask = PTE_PFN_MASK << _PAGE_PFN_SHIFT;
+
+    *entry = (*entry & ~field_mask)
+           | ((pfn & PTE_PFN_MASK) << _PAGE_PFN_SHIFT);
 }
 
 /* Get/Set attribute(s) of the `entry` */
 static inline long get_attribute(PTE entry, uint64_t mask)
 {
     /* TODO: [P4-task1] */
+    return (entry&mask);
 }
 static inline void set_attribute(PTE *entry, uint64_t bits)
 {
     /* TODO: [P4-task1] */
+    *entry = (*entry|bits);
 }
 
 static inline void clear_pgdir(uintptr_t pgdir_addr)
 {
     /* TODO: [P4-task1] */
+    PTE *pgdir = (PTE *)pgdir_addr;
+
+    for (unsigned int i = 0; i < NUM_PTE_ENTRY; ++i) {
+        pgdir[i] = 0;
+    }
 }
 
 #endif  // PGTABLE_H

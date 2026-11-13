@@ -1,10 +1,12 @@
 /* RISC-V kernel boot stage */
 #include <pgtable.h>
 #include <asm.h>
+#include <os/task.h>
 
 #define ARRTIBUTE_BOOTKERNEL __attribute__((section(".bootkernel")))
 
-typedef void (*kernel_entry_t)(unsigned long);
+typedef void (*kernel_entry_t)(const task_info_t*boot_tasks,unsigned long boot_tasknum,
+                                unsigned long boot_app_base, unsigned long mhartid);
 
 /********* setup memory mapping ***********/
 static uintptr_t ARRTIBUTE_BOOTKERNEL alloc_page()
@@ -68,7 +70,8 @@ static void ARRTIBUTE_BOOTKERNEL setup_vm()
 extern uintptr_t _start[];
 
 /*********** start here **************/
-int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
+int ARRTIBUTE_BOOTKERNEL boot_kernel(const task_info_t *boot_tasks,unsigned long boot_tasknum,
+                   unsigned long boot_app_base, unsigned long mhartid)
 {
     if (mhartid == 0) {
         setup_vm();
@@ -77,7 +80,7 @@ int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
     }
 
     /* enter kernel */
-    ((kernel_entry_t)pa2kva(_start))(mhartid);
-
+    kernel_entry_t entry = (kernel_entry_t)pa2kva((uintptr_t)_start);
+    entry(boot_tasks,boot_tasknum,boot_app_base,mhartid);
     return 0;
 }

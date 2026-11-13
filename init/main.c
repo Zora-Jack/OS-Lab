@@ -24,6 +24,7 @@ extern void ret_from_exception();
 task_info_t tasks[TASK_MAXNUM];
 unsigned int tasknum;
 uint32_t app_base_sector;
+static unsigned int vm_ready_flag;//0:主核等待1:从核使用高地址2:主核撤离恒等映射
 
 
 static void init_jmptab(void)
@@ -204,12 +205,12 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         // Init jump table provided by kernel and bios(ΦωΦ)
         init_jmptab();
 
-        // Init task information (〃'▽'〃)
+        // Init task infomation (〃'▽'〃)
         init_task_info(boot_tasks,boot_tasknum,boot_app_base);
 
         // Init Process Control Blocks |•'-'•) ✧
-        init_pcb();
-        printk("> [INIT] PCB initialization succeeded.\n");
+        //init_pcb();
+        //printk("> [INIT] PCB initialization succeeded.\n");
 
         // Read CPU frequency (｡•ᴗ-)_
         time_base = bios_read_fdt(TIMEBASE);
@@ -230,7 +231,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         init_screen();
         printk("> [INIT] SCREEN initialization succeeded.\n");
 
-        printv("[SMP] hart %lu initialization finished.\r\n",hartid);
+        printk("[SMP] hart %lu initialization finished.\r\n",hartid);
         wakeup_other_hart();
     }
     else{
@@ -238,6 +239,22 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     }
 
 
+    if (hartid==0){
+        while (__atomic_load_n(&vm_ready_flag,__ATOMIC_ACQUIRE)!=1){
+
+        }
+        PTE *root = (PTE*)pa2kva(PGDIR_PA);
+        root[1]=0;
+        __atomic_store_n(&vm_ready_flag,2,__ATOMIC_RELEASE);
+    }
+    else{
+        __atomic_store_n(&vm_ready_flag,1,__ATOMIC_RELEASE);
+
+        while(__atomic_load_n(&vm_ready_flag,__ATOMIC_ACQUIRE)!=2){
+
+        }
+    }
+    local_flush_tlb_all();
     /*
      * Just start kernel with VM and print this string
      * in the first part of task 1 of project 4.
@@ -248,7 +265,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         (unsigned int)get_current_cpu_id());
     // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
     kernel_brake();
-
+    init_pcb();
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
     disable_interrupt();
