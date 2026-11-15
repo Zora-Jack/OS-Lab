@@ -74,3 +74,34 @@ ps
 ```
 
 这次实测中，启动后只有 PID 1 的 shell；后台启动 fly 后，七行 ASCII 小飞机在屏幕上移动，shell 仍能接收命令。一次 ps 采样看到 shell 在核 1、PID 2 的 fly 在核 0。kill 后飞机停止更新，进程表只剩 shell。clear 后旧图案和命令输出被清除，随后仍能执行 ps。复测时，kill 的参数取本次 ps 显示的 fly PID。
+
+## Task 2 用户页按需分配
+
+Task 1 在装载程序时为代码、数据和用户栈建立映射。Task 2 处理进程运行后首次访问的用户数据页。以指导书 §5.3 的 `rw` 为例，第一次写 `0xa0000320` 时，CPU 报写缺页（`scause=15`），`stval` 保存数据地址 `0xa0000320`，`sepc` 保存发起写操作的指令地址。
+
+### 从缺页到重试原指令
+
+1. `init_exception()` 将读缺页（13）和写缺页（15）注册到同一个 `handle_page_fault()`。处理函数检查保存的 `sstatus.SPP`，确认异常来自用户态，再将 `stval` 向下对齐到 4 KiB 页首。上例对应 `0xa0000000`。
+2. `alloc_page_on_fault()` 使用当前进程的根页表。`get_or_create_leaf_slot()` 检查地址位于 Sv39 用户低半区，按三级 VPN 查找叶槽位，途中按需创建下级页表。叶项的 V 位为 0 时，`alloc_and_map_user_page()` 分配并清零物理页，将物理页号和属性填入该槽位。
+3. 映射成功后，内核用 `local_flush_tlb_page()` 刷新本核该虚拟页的 TLB 项。异常返回路径恢复原 `sepc` 并执行 `sret`，CPU 重试刚才的访存指令。同一页内的后续访问直接使用已有映射。[异常处理](kernel/irq/irq.c) · [页表操作](kernel/mm/mm.c) · [异常返回](arch/riscv/kernel/entry.S)
+
+Task 1 和 Task 2 共用查页表和分配物理页的代码。两者在遇到有效叶项时行为不同。装载器调用的 `alloc_page_helper()` 可以返回已有用户页的内核地址，供装载器继续写入。缺页入口 `alloc_page_on_fault()` 遇到有效叶项就返回 0。例如用户写只读页时，硬件也会报告写缺页，此时另分一页会覆盖原映射。当前内核将这类失败交给 `handle_other()` 打印现场并停机。
+
+### 双核 QEMU 与 GDB 验收
+
+分别在两个终端执行 `make debug-smp` 和 `make gdb`。在 GDB 设置下列断点并继续运行，在 QEMU 的 U-Boot 提示符执行 `loadbootm`，进入实验 shell 后输入 `exec rw 0x10800000 0x10800008`。
+
+```gdb
+break handle_page_fault if stval >= 0x10800000 && stval < 0x10801000
+continue
+```
+
+断点覆盖整页，因此第二个地址如果也触发缺页，同样会被计数。第一次停住时用 `p/d scause`、`p/x stval` 和 `x/i regs->sepc` 查看原因、数据地址和指令，再用 `continue` 让程序完成。待两行结果均输出、确认没有 `Error!` 后，在 GDB 按 Ctrl-C，用 `info breakpoints` 查看命中次数。复测跨页场景时，去掉整页过滤条件以记录三个地址。[rw 测试程序](test/test_project4/rw.c)
+
+| 场景 | 实测结果 |
+|---|---|
+| 同一进程写 `0x10800000` 和 `0x10800008` | 整页断点只命中 1 次。首次写的 `scause=15`、`stval=0x10800000`，本次构建的故障指令为 `0x100d2: sd a4,0(a5)`。两处写入均成功读回。 |
+| `exec fly &` 后运行 `exec rw 0x10800000 0x80200000 0xa0000320` | 新启动的 rw 在这三个地址各触发 1 次写缺页，随后完成读回并输出 `Success!`。运行期间可见 fly 的飞机图案。 |
+| 临时程序首次读取 `0x10900000` | 触发 1 次读缺页（`scause=13`）。页首两个字初值均为 0，随后在同页写入 `1234567` 并读回，全程只触发这一次缺页。该程序只加入了验收用临时镜像。 |
+
+本阶段的运行结果来自双核 QEMU，开发板尚未验证。
