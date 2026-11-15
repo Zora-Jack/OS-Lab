@@ -3,6 +3,8 @@
 #include <os/sched.h>
 #include <os/string.h>
 #include <os/kernel.h>
+#include <os/mm.h>
+#include <csr.h>
 #include <printk.h>
 #include <assert.h>
 #include <screen.h>
@@ -51,6 +53,22 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     
 }
 
+static void handle_page_fault(regs_context_t *regs, uint64_t stval,
+                              uint64_t scause)
+{
+    if (regs->sstatus & SR_SPP){
+        handle_other(regs,stval,scause);
+        return;
+    }
+    uintptr_t page_va = ROUNDDOWN(stval,PAGE_SIZE);
+    if (alloc_page_on_fault(page_va,current_running->pgdir)==0){
+        handle_other(regs,stval,scause);
+        return;
+    }
+
+    local_flush_tlb_page(page_va);
+}
+
 void init_exception()
 {
     /* TODO: [p2-task3] initialize exc_table */
@@ -59,6 +77,8 @@ void init_exception()
         exc_table[i]=handle_other;
     }
     exc_table[EXCC_SYSCALL]=handle_syscall;
+    exc_table[EXCC_LOAD_PAGE_FAULT]=handle_page_fault;
+    exc_table[EXCC_STORE_PAGE_FAULT]=handle_page_fault;
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/

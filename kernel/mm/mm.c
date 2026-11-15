@@ -101,12 +101,7 @@ static PTE *get_or_alloc_next_table(PTE *entry){
     return (PTE *)pa2kva(get_pa(*entry));
 }
 
-/* allocate physical page for `va`, mapping it into `pgdir`,
-   return the kernel virtual address for the page
-   */
-uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
-{
-    // TODO [P4-task1] alloc_page_helper:
+static PTE *get_or_create_leaf_slot(uintptr_t va,uintptr_t pgdir){
     if (va>=(1ULL<<38)){
         return 0;
     }
@@ -127,14 +122,10 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
         return 0;
     }
 
-    PTE *leaf = &last[vpn0];
-    if (get_attribute(*leaf,_PAGE_PRESENT)){
-        if (!get_attribute(*leaf,_PAGE_USER)||!get_attribute(*leaf,_PAGE_READ|_PAGE_EXEC)){
-            return 0;
-        }
-        return pa2kva(get_pa(*leaf));
-    }
+    return &last[vpn0];
+}
 
+static uintptr_t alloc_and_map_user_page(PTE *leaf){
     uintptr_t page_kva = allocUserPage(1);
     if (page_kva==0){
         return 0;
@@ -147,6 +138,37 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
                         _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
                         _PAGE_ACCESSED | _PAGE_DIRTY);
     return page_kva;
+}
+
+/* allocate physical page for `va`, mapping it into `pgdir`,
+   return the kernel virtual address for the page
+   */
+uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
+{
+    // TODO [P4-task1] alloc_page_helper:
+
+    PTE *leaf = get_or_create_leaf_slot(va,pgdir);
+    if (leaf==NULL){
+        return 0;
+    }
+    if (get_attribute(*leaf,_PAGE_PRESENT)){
+        if (!get_attribute(*leaf,_PAGE_USER)||!get_attribute(*leaf,_PAGE_READ|_PAGE_EXEC)){
+            return 0;
+        }
+        return pa2kva(get_pa(*leaf));
+    }
+
+    return alloc_and_map_user_page(leaf);
+}
+
+uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
+    PTE *leaf = get_or_create_leaf_slot(va,pgdir);
+
+    if (leaf==NULL||get_attribute(*leaf,_PAGE_PRESENT)){
+        return 0;
+    }
+
+    return alloc_and_map_user_page(leaf);
 }
 
 uintptr_t shm_page_get(int key)
