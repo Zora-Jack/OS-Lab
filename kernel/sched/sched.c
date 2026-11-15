@@ -164,8 +164,8 @@ static void reap_exited_processes(void){
             continue;
         }
 
+        free_user_pgdir(target->pgdir);
         freeKernelPage(target->kernel_stack_base);
-        freeUserPage(target->user_stack_base);
 
         memset(target,0,sizeof(pcb_t));
         target->status=TASK_EXITED;
@@ -197,81 +197,102 @@ static void init_pcb_stack(
 
 }
 
-static pid_t init_pcb(char *name, int argc, char *argv[],uint32_t mask)
+static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
 {
+    /* 先检查参数和程序名，避免为无效请求分配页。 */
     size_t arg_bytes[EXEC_MAX_ARGC];
-    if(!check_exec_args(name,argc,argv,arg_bytes)){
+    if (!check_exec_args(name, argc, argv, arg_bytes)) {
         return 0;
     }
     reap_exited_processes();
 
-    int slot=-1;
-    pcb_t *new_pcb;
-    for (int i=0;i<tasknum;i++){
-        //寻找同名的程序
-        if(strcmp(tasks[i].name,name)!=0){
-            continue;
-        }
-
-        //寻找空闲的pcb槽位
-        for (int j=0;j<NUM_MAX_TASK;j++){
-            if (pcb[j].pid==0){
-                slot=j;
-                break;
-            }
-        }
-
-        if (slot==-1){
-            bios_putstr("Failed to create process.\n\r");
-            return 0;
-        }
-        //加载程序
-        ptr_t entry_point=load_task_img(tasks[i].name);
-        if (entry_point == 0) {
-            bios_putstr("Failed to load application.\n\r");
-            return 0;
-        }
-        pcb[slot].pid=process_id++;
-
-        new_pcb=&pcb[slot];
-        new_pcb->affinity_mask=mask;
-        new_pcb->running_cpu=-1;
-        new_pcb->kernel_stack_base = allocKernelPage(1);
-        new_pcb->user_stack_base = allocUserPage(1);
-        ptr_t kernel_stack_top = new_pcb->kernel_stack_base + PAGE_SIZE;
-        ptr_t user_sp = new_pcb->user_stack_base + PAGE_SIZE;
-        user_sp -= (argc+1)*sizeof(char*);
-        char **argv_base = (char **)user_sp;
-        argv_base[argc]=NULL;
-        for (int i=0;i<argc;i++){
-            size_t bytes = arg_bytes[i]+1;
-            user_sp -= bytes;
-            memcpy((uint8_t *)user_sp,(const uint8_t*)argv[i],bytes);
-            argv_base[i] = (char *)user_sp;
-        }
-        user_sp = ROUNDDOWN(user_sp,16);
-        new_pcb->cursor_x = 0;
-        new_pcb->cursor_y = 0;
-        new_pcb->wakeup_time = 0;
-        new_pcb->workload = -1;
-        new_pcb->round_steps = 0;
-        new_pcb->total_ticks = 0;
-        new_pcb->period_ticks = 0;
-        new_pcb->step_cost = 0;
-        new_pcb->vruntime = 0;
-        new_pcb->sched_weight = 16;
-        new_pcb->kill_pending = 0;
-        list_init(&new_pcb->wait_list);
-        init_pcb_stack(kernel_stack_top,user_sp,entry_point,new_pcb,argc,argv_base);
-        new_pcb->status = TASK_READY;
-        list_add_tail(&new_pcb->list, &ready_queue);
-        return new_pcb->pid;
+    unsigned int task_id = 0;
+    while (task_id < tasknum && strcmp(tasks[task_id].name, name) != 0) {
+        ++task_id;
     }
-    if(slot==-1){
+    if (task_id == tasknum) {
         return 0;
     }
-    return 0;
 
+    /* 先确认有空槽，等初始现场准备好后再分配 PID。 */
+    pcb_t *new_pcb = NULL;
+    for (int slot = 0; slot < NUM_MAX_TASK; ++slot) {
+        if (pcb[slot].pid == 0) {
+            new_pcb = &pcb[slot];
+            break;
+        }
+    }
+    if (new_pcb == NULL) {
+        bios_putstr("Failed to create process.\n\r");
+        return 0;
+    }
+
+    /* 程序页和用户栈都归进程页表管理，先建立地址空间。 */
+    uintptr_t pgdir = allocKernelPage(1);
+    if (pgdir == 0) {
+        return 0;
+    }
+    share_pgtable(pgdir, pa2kva(PGDIR_PA));
+    ptr_t entry_point = load_task_img(tasks[task_id].name, pgdir);
+    if (entry_point == 0) {
+        bios_putstr("Failed to load application.\n\r");
+        goto release_pgdir;
+    }
+
+    ptr_t kernel_stack_base = allocKernelPage(1);
+    if (kernel_stack_base == 0) {
+        goto release_pgdir;
+    }
+    uintptr_t stack_va = USER_STACK_ADDR - PAGE_SIZE;
+    uintptr_t stack_kva = alloc_page_helper(stack_va, pgdir);
+    if (stack_kva == 0) {
+        freeKernelPage(kernel_stack_base);
+        goto release_pgdir;
+    }
+
+    /* 同一页内用 KVA 写参数，用用户 VA 填写 argv 和初始 sp。 */
+    size_t off = PAGE_SIZE - (argc + 1) * sizeof(char *);
+    char **argv_kva = (char **)(stack_kva + off);
+    uintptr_t argv_va = stack_va + off;
+    argv_kva[argc] = NULL;
+    for (int i = 0; i < argc; ++i) {
+        size_t bytes = arg_bytes[i] + 1;
+        off -= bytes;
+        memcpy((void *)(stack_kva + off), argv[i], bytes);
+        argv_kva[i] = (char *)(stack_va + off);
+    }
+    ptr_t user_sp = ROUNDDOWN(stack_va + off, 16);
+
+    /* 所有分配均已成功，现在把资源和初始运行状态交给 PCB。 */
+    new_pcb->pgdir = pgdir;
+    new_pcb->kernel_stack_base = kernel_stack_base;
+    new_pcb->user_stack_base = stack_kva;
+    new_pcb->affinity_mask = mask;
+    new_pcb->running_cpu = -1;
+    new_pcb->cursor_x = 0;
+    new_pcb->cursor_y = 0;
+    new_pcb->wakeup_time = 0;
+    new_pcb->workload = -1;
+    new_pcb->round_steps = 0;
+    new_pcb->total_ticks = 0;
+    new_pcb->period_ticks = 0;
+    new_pcb->step_cost = 0;
+    new_pcb->vruntime = 0;
+    new_pcb->sched_weight = 16;
+    new_pcb->kill_pending = 0;
+    list_init(&new_pcb->wait_list);
+    init_pcb_stack(kernel_stack_base + PAGE_SIZE, user_sp, entry_point,
+                   new_pcb, argc, (char **)argv_va);
+
+    /* 最后入队，让调度器只能看到已经准备好的进程。 */
+    new_pcb->pid = process_id++;
+    new_pcb->status = TASK_READY;
+    list_add_tail(&new_pcb->list, &ready_queue);
+    return new_pcb->pid;
+
+release_pgdir:
+    free_user_pgdir(pgdir);
+    return 0;
 }
 
 static void terminate_process(pcb_t *target){
@@ -344,6 +365,10 @@ void do_scheduler(void)
     
     // TODO: [p2-task1] switch_to current_running
     if (prev!=next){
+        uintptr_t root_pa = kva2pa(next->pgdir);
+        unsigned long root_ppn = root_pa >> NORMAL_PAGE_SHIFT;
+        set_satp(SATP_MODE_SV39,0,root_ppn);
+        local_flush_tlb_all();
         switch_to(prev,next);
     }
     

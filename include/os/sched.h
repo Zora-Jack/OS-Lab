@@ -102,6 +102,8 @@ typedef struct pcb
     uint32_t affinity_mask;
     int running_cpu;
 
+    uintptr_t pgdir;
+
 } pcb_t;
 
 /* ready queue to run */

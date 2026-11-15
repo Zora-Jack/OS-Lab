@@ -1,4 +1,5 @@
 #include <os/mm.h>
+#include <os/string.h>
 
 // NOTE: A/C-core
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
@@ -33,11 +34,71 @@ void *kmalloc(size_t size)
     // TODO [P4-task1] (design you 'kmalloc' here if you need):
 }
 
+void free_user_pgdir(uintptr_t pgdir){
+    if (pgdir==0||pgdir==pa2kva(PGDIR_PA)){
+        return;
+    }
+
+    PTE *root=(PTE *)pgdir;
+
+    for (unsigned int vpn2=0;vpn2<NUM_PTE_ENTRY/2;vpn2++){
+        if (!get_attribute(root[vpn2],_PAGE_PRESENT)){
+            continue;
+        }
+
+        PTE *middle = (PTE *)pa2kva(get_pa(root[vpn2]));
+
+        for (unsigned int vpn1=0;vpn1<NUM_PTE_ENTRY;vpn1++){
+            if (!get_attribute(middle[vpn1],_PAGE_PRESENT)){
+                continue;
+            }
+            PTE *last = (PTE *)pa2kva(get_pa(middle[vpn1]));
+
+            for (unsigned int vpn0=0;vpn0<NUM_PTE_ENTRY;vpn0++){
+                if (!get_attribute(last[vpn0],_PAGE_PRESENT)){
+                    continue;
+                }
+
+                uintptr_t page_kva = pa2kva(get_pa(last[vpn0]));
+                freeUserPage(page_kva);
+            }
+
+            freeKernelPage((uintptr_t)last);
+        }
+
+        freeKernelPage((uintptr_t)middle);
+    }
+
+    freeKernelPage(pgdir);
+}
 
 /* this is used for mapping kernel virtual address into user page table */
 void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir)
 {
     // TODO [P4-task1] share_pgtable:
+    PTE *dest = (PTE *)dest_pgdir;
+    const PTE *src = (const PTE *)src_pgdir;
+    for (unsigned int i=0;i<NUM_PTE_ENTRY;i++){
+        dest[i]=src[i];
+    }
+}
+
+static PTE *get_or_alloc_next_table(PTE *entry){
+    if (!get_attribute(*entry,_PAGE_PRESENT)){
+        uintptr_t table_kva = allocKernelPage(1);
+        if (table_kva==0){
+            return NULL;
+        }
+        clear_pgdir(table_kva);
+        *entry=0;
+        set_pfn(entry,kva2pa(table_kva)>>NORMAL_PAGE_SHIFT);
+        set_attribute(entry,_PAGE_PRESENT);
+    }
+    else if (get_attribute(*entry,_PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)){
+        return NULL;
+    }
+
+    return (PTE *)pa2kva(get_pa(*entry));
 }
 
 /* allocate physical page for `va`, mapping it into `pgdir`,
@@ -46,6 +107,46 @@ void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir)
 uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
 {
     // TODO [P4-task1] alloc_page_helper:
+    if (va>=(1ULL<<38)){
+        return 0;
+    }
+
+    const uintptr_t mask = NUM_PTE_ENTRY -1;
+    uintptr_t vpn2 = (va >> 30) & mask;
+    uintptr_t vpn1 = (va >> 21) & mask;
+    uintptr_t vpn0 = (va >> 12) & mask;
+    
+    PTE *root = (PTE*)pgdir;
+    PTE *middle = get_or_alloc_next_table(&root[vpn2]);
+    if (middle==NULL){
+        return 0;
+    }
+
+    PTE *last = get_or_alloc_next_table(&middle[vpn1]);
+    if (last==NULL){
+        return 0;
+    }
+
+    PTE *leaf = &last[vpn0];
+    if (get_attribute(*leaf,_PAGE_PRESENT)){
+        if (!get_attribute(*leaf,_PAGE_USER)||!get_attribute(*leaf,_PAGE_READ|_PAGE_EXEC)){
+            return 0;
+        }
+        return pa2kva(get_pa(*leaf));
+    }
+
+    uintptr_t page_kva = allocUserPage(1);
+    if (page_kva==0){
+        return 0;
+    }
+
+    memset((void *)page_kva,0,PAGE_SIZE);
+    *leaf = 0;
+    set_pfn(leaf,kva2pa(page_kva)>>NORMAL_PAGE_SHIFT);
+    set_attribute(leaf,_PAGE_PRESENT | _PAGE_USER |
+                        _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
+                        _PAGE_ACCESSED | _PAGE_DIRTY);
+    return page_kva;
 }
 
 uintptr_t shm_page_get(int key)
@@ -87,9 +188,7 @@ ptr_t allocUserPage(int numPage)
         user_free_list=page->next;
         return (ptr_t)page;
     }
-    ptr_t ret = ROUND(userMemCurr, PAGE_SIZE);
-    userMemCurr = ret + numPage * PAGE_SIZE;
-    return ret;
+    return allocPage(numPage);
 }
 
 void freeKernelPage(ptr_t base){

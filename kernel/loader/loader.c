@@ -2,10 +2,11 @@
 #include <os/string.h>
 #include <os/kernel.h>
 #include <type.h>
+#include <os/mm.h>
 
 static uint8_t task_loaded[TASK_MAXNUM];
 
-uint64_t load_task_img(const char *taskname)
+uint64_t load_task_img(const char *taskname, uintptr_t pgdir)
 {
     /**
      * TODO:
@@ -34,9 +35,6 @@ uint64_t load_task_img(const char *taskname)
     uint32_t sector_count = NBYTES2SEC(offset_in_sector+tasks[taskid].app_size);
     uint64_t dest_memory = tasks[taskid].app_entry_loc;
 
-    if (task_loaded[taskid]){
-        return dest_memory;
-    }
 
     static uint8_t app_buffer[NBYTES2SEC(TASK_SIZE+SECTOR_SIZE-1)*SECTOR_SIZE]__attribute__((aligned(512)));
     int ret=bios_sd_read((unsigned)(uintptr_t)app_buffer,sector_count,start_sector);
@@ -44,8 +42,20 @@ uint64_t load_task_img(const char *taskname)
         bios_putstr("Failed to load app.\n\r");
         return 0;
     }
-    memset((void *)(uintptr_t)dest_memory,0,(uint32_t)mem_size);
-    memcpy((uint8_t *)(uintptr_t)dest_memory,app_buffer+offset_in_sector,app_size);
+    for (uint64_t offset = 0; offset < mem_size; offset += PAGE_SIZE) {
+        uintptr_t page_kva = alloc_page_helper(dest_memory + offset, pgdir);
+        if (page_kva == 0) {
+            return 0;
+        }
+
+        if (offset < app_size) {
+            uint64_t bytes = app_size - offset;
+            if (bytes > PAGE_SIZE) {
+                bytes = PAGE_SIZE;
+            }
+            memcpy((void *)page_kva, app_buffer + offset_in_sector + offset, bytes);
+        }
+    }
     asm volatile("fence rw,rw" ::: "memory");
     task_loaded[taskid] = 1;
     return dest_memory;

@@ -3,6 +3,6 @@
 
 #include <type.h>
 
-uint64_t load_task_img(const char *taskname);
+uint64_t load_task_img(const char *taskname, uintptr_t pgdir);
 
 #endif

@@ -107,6 +107,7 @@ static void init_idle_pcb(unsigned long hartid){
     idle->kernel_sp=stack_top;
     idle->affinity_mask=1U<<hartid;
     idle->running_cpu=(int)hartid;
+    idle->pgdir=pa2kva(PGDIR_PA);
 
     list_init(&idle->list);
     list_init(&idle->wait_list);
@@ -245,6 +246,8 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         }
         PTE *root = (PTE*)pa2kva(PGDIR_PA);
         root[1]=0;
+
+        init_pcb();
         __atomic_store_n(&vm_ready_flag,2,__ATOMIC_RELEASE);
     }
     else{
@@ -264,8 +267,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     printk("> [INIT] CPU #%u has entered kernel with VM!\n",
         (unsigned int)get_current_cpu_id());
     // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
-    init_pcb();
+    
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
     disable_interrupt();
