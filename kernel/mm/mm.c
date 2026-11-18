@@ -1,6 +1,90 @@
 #include <os/mm.h>
 #include <os/string.h>
+#include <os/list.h>
+#include <os/task.h>
+#include <os/kernel.h>
+#define MAX_RESIDENT_PAGES 128
+#define SWAP_SLOT_COUNT 128
+#define SECTORS_PER_PAGE (PAGE_SIZE/SECTOR_SIZE)
+#define RESIDENT_LIMIT_PER_PROCESS 2
 
+typedef struct resident_page
+{
+    list_node_t node;
+    uintptr_t pgdir;//所属进程的根页表
+    uintptr_t va;//用户虚拟地址
+    uintptr_t page_kva;//内核访问kva
+}resident_page_t;
+static resident_page_t resident_page[MAX_RESIDENT_PAGES];
+static LIST_HEAD(resident_fifo);
+static uint32_t swap_start_sector;
+static bool swap_slot_used[SWAP_SLOT_COUNT];
+
+static resident_page_t *find_free_resident_record(void){
+    for (int i=0;i<MAX_RESIDENT_PAGES;i++){
+        if (resident_page[i].pgdir==0){
+            return &resident_page[i];
+        }
+    }
+
+    return NULL;
+}
+
+static void register_resident_page(resident_page_t *record,
+                                    uintptr_t pgdir,
+                                    uintptr_t va,
+                                    uintptr_t page_kva){
+    record->pgdir=pgdir;
+    record->va=va;
+    record->page_kva=page_kva;
+    list_add_tail(&record->node,&resident_fifo);
+}
+
+static void remove_resident_page(uintptr_t pgdir){
+    for (int i=0;i<MAX_RESIDENT_PAGES;i++){
+        resident_page_t *record = &resident_page[i];
+
+        if (record->pgdir==pgdir){
+            record->pgdir=0;
+            record->page_kva=0;
+            record->va=0;
+            list_del(&record->node);
+        }
+    }
+}
+
+
+
+void init_swap(void){
+    uint64_t app_end = 0;
+    for (unsigned int i=0;i<tasknum;i++){
+        uint64_t end = (uint64_t)tasks[i].imageoffset + tasks[i].app_size;
+        if (end > app_end){
+            app_end = end;
+        }
+    }
+    swap_start_sector = app_base_sector + NBYTES2SEC(app_end);
+}
+
+static int alloc_swap_slot(void){
+    for (int slot=0;slot<SWAP_SLOT_COUNT;slot++){
+        if (!swap_slot_used[slot]){
+            swap_slot_used[slot]=true;
+            return slot;
+        }
+    }
+    return -1;
+}
+
+static void free_swap_slot(int slot){
+    if (slot>=0 && slot <SWAP_SLOT_COUNT){
+        swap_slot_used[slot]=false;
+    }
+}
+
+static uint32_t swap_slot_sector(int slot){
+    return swap_start_sector + (uint32_t)slot*SECTORS_PER_PAGE;
+}
 // NOTE: A/C-core
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
 
@@ -38,6 +122,7 @@ void free_user_pgdir(uintptr_t pgdir){
     if (pgdir==0||pgdir==pa2kva(PGDIR_PA)){
         return;
     }
+    remove_resident_page(pgdir);
 
     PTE *root=(PTE *)pgdir;
 
@@ -55,12 +140,15 @@ void free_user_pgdir(uintptr_t pgdir){
             PTE *last = (PTE *)pa2kva(get_pa(middle[vpn1]));
 
             for (unsigned int vpn0=0;vpn0<NUM_PTE_ENTRY;vpn0++){
-                if (!get_attribute(last[vpn0],_PAGE_PRESENT)){
+                PTE entry = last[vpn0];
+                if (!get_attribute(entry,_PAGE_PRESENT)){
+                    if (get_attribute(entry,_PAGE_SOFT)){
+                        free_swap_slot((int)get_pfn(entry));
+                    }
                     continue;
                 }
 
-                uintptr_t page_kva = pa2kva(get_pa(last[vpn0]));
-                freeUserPage(page_kva);
+                freeUserPage(pa2kva(get_pa(entry)));
             }
 
             freeKernelPage((uintptr_t)last);
@@ -125,18 +213,19 @@ static PTE *get_or_create_leaf_slot(uintptr_t va,uintptr_t pgdir){
     return &last[vpn0];
 }
 
+static void map_zeroed_user_page(PTE *leaf,uintptr_t page_kva){
+    memset((void *)page_kva,0,PAGE_SIZE);
+    PTE entry = _PAGE_PRESENT | _PAGE_USER |
+                        _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
+                        _PAGE_ACCESSED | _PAGE_DIRTY;
+    set_pfn(&entry,kva2pa(page_kva)>>NORMAL_PAGE_SHIFT);
+    *leaf=entry;
+}
 static uintptr_t alloc_and_map_user_page(PTE *leaf){
     uintptr_t page_kva = allocUserPage(1);
-    if (page_kva==0){
-        return 0;
+    if (page_kva!=0){
+        map_zeroed_user_page(leaf,page_kva);
     }
-
-    memset((void *)page_kva,0,PAGE_SIZE);
-    *leaf = 0;
-    set_pfn(leaf,kva2pa(page_kva)>>NORMAL_PAGE_SHIFT);
-    set_attribute(leaf,_PAGE_PRESENT | _PAGE_USER |
-                        _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
-                        _PAGE_ACCESSED | _PAGE_DIRTY);
     return page_kva;
 }
 
@@ -161,14 +250,88 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
     return alloc_and_map_user_page(leaf);
 }
 
-uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
-    PTE *leaf = get_or_create_leaf_slot(va,pgdir);
+static resident_page_t *select_fifo_vitcim(uintptr_t pgdir){
+    resident_page_t *oldest = NULL;
+    unsigned int count=0;
+    for (list_node_t *node = resident_fifo.next;node!=&resident_fifo;node=node->next){
+        resident_page_t *record = (resident_page_t*)node;
+        if (record->pgdir!=pgdir){
+            continue;
+        }
+        if (oldest==NULL){
+            oldest=record;
+        }
+        count++;
+        if (count==RESIDENT_LIMIT_PER_PROCESS){
+            return oldest;
+        }
+    }
+    return NULL;
+}
 
-    if (leaf==NULL||get_attribute(*leaf,_PAGE_PRESENT)){
-        return 0;
+static bool swap_out_page(resident_page_t *victim){
+    PTE *old_leaf = get_or_create_leaf_slot(victim->va,victim->pgdir);
+    if (old_leaf==NULL||!get_attribute(*old_leaf,_PAGE_PRESENT)){
+        return false;
+    }
+    uintptr_t page_pa = kva2pa(victim->page_kva);
+    if (get_pa(*old_leaf)!=page_pa){
+        return false;
     }
 
-    return alloc_and_map_user_page(leaf);
+    int slot = alloc_swap_slot();
+    if (slot<0){
+        return false;
+    }
+
+    int ret = bios_sd_write((unsigned)page_pa,SECTORS_PER_PAGE,swap_slot_sector(slot));
+
+    if (ret!=0){
+        free_swap_slot(slot);
+        return false;
+    }
+    PTE permissions = *old_leaf & (_PAGE_USER|_PAGE_READ|_PAGE_WRITE|_PAGE_EXEC);
+    PTE swapped = permissions | _PAGE_SOFT;
+    set_pfn(&swapped,(uint64_t)slot);
+    *old_leaf = swapped;
+    local_flush_tlb_page(victim->va);
+    return true;
+
+}
+
+uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
+
+    va = ROUNDDOWN(va,PAGE_SIZE);
+    PTE *leaf = get_or_create_leaf_slot(va,pgdir);
+
+    if (leaf==NULL||*leaf!=0){
+        return 0;
+    }
+    resident_page_t *record = select_fifo_vitcim(pgdir);
+    uintptr_t page_kva;
+    if (record!=NULL){
+        if (!swap_out_page(record)){
+            return 0;
+        }
+        page_kva=record->page_kva;
+        list_del(&record->node);
+        map_zeroed_user_page(leaf,page_kva);
+
+    }
+    else{
+        record=find_free_resident_record();
+        if (record==NULL){
+            return 0;
+        }
+        page_kva=alloc_and_map_user_page(leaf);
+        if (page_kva==0){
+            return 0;
+        }
+    }
+
+    register_resident_page(record,pgdir,va,page_kva);
+
+    return page_kva;
 }
 
 uintptr_t shm_page_get(int key)

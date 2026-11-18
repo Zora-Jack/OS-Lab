@@ -209,6 +209,8 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         // Init task infomation (〃'▽'〃)
         init_task_info(boot_tasks,boot_tasknum,boot_app_base);
 
+        init_swap();
+
         // Init Process Control Blocks |•'-'•) ✧
         //init_pcb();
         //printk("> [INIT] PCB initialization succeeded.\n");

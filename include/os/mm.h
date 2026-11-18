@@ -69,6 +69,7 @@ void shm_page_dt(uintptr_t addr);
 #define FREEMEM_USER INIT_USER_STACK
 extern ptr_t allocKernelPage(int numPage);
 extern ptr_t allocUserPage(int numPage);
+void init_swap(void);
 void free_user_pgdir(uintptr_t pgdir);
 void freeKernelPage(ptr_t base);
 void freeUserPage(ptr_t base);

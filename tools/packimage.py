@@ -3,6 +3,8 @@ import sys
 
 SECTOR_SIZE=512
 APP_BASE_LOC = 0x1f2
+swap_slot_count = 128
+page_size = 4096
 
 build_dir = Path(sys.argv[1])
 
@@ -27,6 +29,10 @@ with (build_dir/"image").open("wb") as disk:
     disk.write(apps)
     tail_padding = (-disk.tell()%SECTOR_SIZE)
     disk.write(b"\0"*tail_padding)
+    swap_start_sector = disk.tell()//SECTOR_SIZE#加入交换区
+    disk.truncate(disk.tell()+swap_slot_count*page_size)
+
+print(f"swap start :sector{swap_start_sector},slots:{swap_slot_count}")
 
 print(f"kernel_image: {len(kernel)} bytes")
 print(f"app_image: {len(apps)} bytes")
