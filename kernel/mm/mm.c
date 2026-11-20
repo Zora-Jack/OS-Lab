@@ -299,14 +299,48 @@ static bool swap_out_page(resident_page_t *victim){
 
 }
 
+static bool swap_in_page(PTE *leaf,uintptr_t page_kva){
+    PTE old_entry = *leaf;
+    long slot = get_pfn(old_entry);
+    if (get_attribute(old_entry,_PAGE_PRESENT)||
+        !get_attribute(old_entry,_PAGE_SOFT)||
+        slot <0 || slot>=SWAP_SLOT_COUNT||!swap_slot_used[slot]){
+            return false;
+    }
+
+    uintptr_t page_pa = kva2pa(page_kva);
+    int ret = bios_sd_read((unsigned)page_pa,SECTORS_PER_PAGE,swap_slot_sector((int)slot));
+    if (ret!=0){
+        return false;
+    }
+
+    PTE entry = old_entry & (_PAGE_USER | _PAGE_READ | _PAGE_WRITE |
+                            _PAGE_EXEC);
+    entry |= _PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY;
+    set_pfn(&entry,page_pa >> NORMAL_PAGE_SHIFT);
+    *leaf=entry;
+
+    free_swap_slot((int)slot);
+    return true;
+
+}
+
 uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
 
     va = ROUNDDOWN(va,PAGE_SIZE);
     PTE *leaf = get_or_create_leaf_slot(va,pgdir);
 
-    if (leaf==NULL||*leaf!=0){
+    if (leaf==NULL){
         return 0;
     }
+
+    PTE old_entry = *leaf;
+    bool swapped = get_attribute(old_entry,_PAGE_SOFT)!=0;
+    if (get_attribute(old_entry,_PAGE_PRESENT)||
+        (old_entry!=0 && !swapped)){
+        return 0;
+    }
+
     resident_page_t *record = select_fifo_vitcim(pgdir);
     uintptr_t page_kva;
     if (record!=NULL){
@@ -315,7 +349,7 @@ uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
         }
         page_kva=record->page_kva;
         list_del(&record->node);
-        map_zeroed_user_page(leaf,page_kva);
+        record->pgdir=0;
 
     }
     else{
@@ -323,10 +357,20 @@ uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
         if (record==NULL){
             return 0;
         }
-        page_kva=alloc_and_map_user_page(leaf);
+        page_kva=allocUserPage(1);
         if (page_kva==0){
             return 0;
         }
+    }
+
+    if (swapped){
+        if (!swap_in_page(leaf,page_kva)){
+            freeUserPage(page_kva);
+            return 0;
+        }
+    }
+    else{
+        map_zeroed_user_page(leaf,page_kva);
     }
 
     register_resident_page(record,pgdir,va,page_kva);
