@@ -111,6 +111,9 @@ static void init_idle_pcb(unsigned long hartid){
     idle->main_thread.running_cpu=(int)hartid;
     idle->pgdir=pa2kva(PGDIR_PA);
 
+    list_init(&idle->threads);
+    list_init(&idle->main_thread.process_node);
+    list_add_tail(&idle->main_thread.process_node,&idle->threads);
     list_init(&idle->main_thread.sched_node);
     list_init(&idle->waitpid_queue);
 

@@ -21,9 +21,11 @@
 // 原工作量加权调度算法，暂时停用，保留供参考。
 // #define VRUNTIME_SCALE (1ULL << 20)
 #define EXEC_MAX_ARGC       16
+#define MAX_EXTRA_THREADS   16
 #define EXEC_ARG_AREA_SIZE  1024
 
 pcb_t pcb[MAX_PROCESSES];
+tcb_t thread_pool[MAX_EXTRA_THREADS];
 pcb_t idle_pcb[NR_CPUS];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 pcb_t pid0_pcb = {
@@ -36,6 +38,7 @@ LIST_HEAD(sleep_queue);
 
 /* global process id */
 pid_t process_id = 1;
+pid_t next_tid   = 1;
 // static uint64_t min_vruntime = 0;
 
 static int is_idle_task(const pcb_t *task){
@@ -286,6 +289,12 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
     /* 最后入队，让调度器只能看到已经准备好的进程。 */
     new_pcb->pid = process_id++;
     new_pcb->main_thread.process = new_pcb;
+    new_pcb->main_thread.tid = 0;
+
+    list_init(&new_pcb->threads);
+    list_init(&new_pcb->main_thread.process_node);
+    list_add_tail(&new_pcb->main_thread.process_node,&new_pcb->threads);
+
     list_init(&new_pcb->main_thread.sched_node);
     new_pcb->status = PCB_ALIVE;
     new_pcb->main_thread.status = TASK_READY;
@@ -565,4 +574,54 @@ void do_exit(void){
 }
 pid_t do_getpid(){
     return current_thread->process->pid;
+}
+
+tcb_t *alloc_extra_tcb(pcb_t *process){
+    for (int i=0;i<MAX_EXTRA_THREADS;i++){
+        tcb_t *thread = &thread_pool[i];
+
+        if (thread->process!=NULL){
+            continue;
+        }
+
+        thread->process=process;
+        thread->tid = next_tid++;
+        thread->status = TASK_NEW;
+        thread->running_cpu = -1;
+        list_init(&thread->sched_node);
+        list_init(&thread->process_node);
+        list_add_tail(&thread->process_node,&process->threads);
+        return thread;
+    }
+    return NULL;
+
+}
+
+void cancel_new_tcb(tcb_t *thread){
+    list_del(&thread->process_node);
+    memset(thread,0,sizeof(*thread));
+}
+
+tcb_t *prepare_extra_thread(pcb_t *process){
+    tcb_t *thread = alloc_extra_tcb(process);
+    if (thread==NULL){
+        return NULL;
+    }
+    uintptr_t slot = (uintptr_t)(thread-thread_pool);
+    uintptr_t user_stack_va = USER_STACK_ADDR - (slot+2)*PAGE_SIZE;
+
+    ptr_t kernel_stack_base = allocKernelPage(1);
+    if (kernel_stack_base==0){
+        cancel_new_tcb(thread);
+        return NULL;
+    }
+    if (alloc_new_user_page(user_stack_va,process->pgdir)==0){
+        freeKernelPage(kernel_stack_base);
+        cancel_new_tcb(thread);
+        return NULL;
+    }
+
+    thread->kernel_stack_base=kernel_stack_base;
+    thread->user_stack_va = user_stack_va;
+    return thread;
 }

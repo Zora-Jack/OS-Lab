@@ -432,3 +432,16 @@ void freeUserPage(ptr_t base){
     page->next=user_free_list;
     user_free_list=page;
 }
+
+uintptr_t alloc_new_user_page(uintptr_t va,uintptr_t pgdir){
+    if (va!=ROUNDDOWN(va,PAGE_SIZE)){
+        return 0;
+    }
+
+    PTE *leaf = get_or_create_leaf_slot(va,pgdir);
+    if (leaf==NULL || *leaf!=0){
+        return 0;
+    }
+
+    return alloc_and_map_user_page(leaf);
+}

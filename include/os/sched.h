@@ -61,6 +61,7 @@ typedef enum {
     TASK_RUNNING,
     TASK_READY,
     TASK_EXITED,
+    TASK_NEW
 } task_status_t;
 
 typedef enum {
@@ -85,6 +86,7 @@ typedef struct tcb
     task_status_t status;
     int running_cpu;
     list_node_t sched_node;
+    list_node_t process_node;
     uint64_t wakeup_time;
 
     /* cursor position */
@@ -102,6 +104,8 @@ typedef struct pcb
     /* register context */
     // NOTE: this order must be preserved, which is defined in regs.h!!
     tcb_t main_thread;
+    list_head threads;
+
 
     /* previous, next pointer */
     list_head waitpid_queue;

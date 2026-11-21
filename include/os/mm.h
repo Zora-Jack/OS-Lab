@@ -60,6 +60,7 @@ extern void* kmalloc(size_t size);
 extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
 extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
 extern uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir);
+extern uintptr_t alloc_new_user_page(uintptr_t va,uintptr_t pgdir);
 
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);
