@@ -44,7 +44,7 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     // Note: use bios_set_timer to reset the timer and remember to reschedule
     uint64_t next_tick=get_ticks()+TIMER_INTERVAL;
     bios_set_timer(next_tick);
-    if (current_running->kill_pending==1){
+    if (current_thread->process->kill_pending==1){
         do_exit();
     }
     else{
@@ -61,7 +61,7 @@ static void handle_page_fault(regs_context_t *regs, uint64_t stval,
         return;
     }
     uintptr_t page_va = ROUNDDOWN(stval,PAGE_SIZE);
-    if (alloc_page_on_fault(page_va,current_running->pgdir)==0){
+    if (alloc_page_on_fault(page_va,current_thread->process->pgdir)==0){
         handle_other(regs,stval,scause);
         return;
     }

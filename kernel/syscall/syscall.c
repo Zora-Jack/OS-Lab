@@ -15,7 +15,7 @@ static int is_screen_syscall(uint64_t syscall_no)
 void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
 {
     /* TODO: [p2-task3] handle syscall exception */
-    if (current_running->kill_pending==1){
+    if (current_thread->process->kill_pending==1){
         do_exit();
     }
     
@@ -44,7 +44,7 @@ void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t cause)
 
         if (screen_call){
             lock_kernel();
-            if (current_running->kill_pending){
+            if (current_thread->process->kill_pending){
                 do_exit();
             }
         }

@@ -103,16 +103,18 @@ static void init_idle_pcb(unsigned long hartid){
     memset(idle,0,sizeof(*idle));
 
     idle->pid = 0;
-    idle->status=TASK_RUNNING;
-    idle->kernel_sp=stack_top;
+    idle->status=PCB_ALIVE;
+    idle->main_thread.status=TASK_RUNNING;
+    idle->main_thread.kernel_sp=stack_top;
+    idle->main_thread.process=idle;
     idle->affinity_mask=1U<<hartid;
-    idle->running_cpu=(int)hartid;
+    idle->main_thread.running_cpu=(int)hartid;
     idle->pgdir=pa2kva(PGDIR_PA);
 
-    list_init(&idle->list);
+    list_init(&idle->main_thread.sched_node);
     list_init(&idle->wait_list);
 
-    current_running=idle;
+    current_thread=&idle->main_thread;
 }
 
 /************************************************************/

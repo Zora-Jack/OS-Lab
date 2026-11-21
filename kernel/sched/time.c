@@ -39,8 +39,8 @@ void check_sleeping(void)
 
     while (node !=&sleep_queue){
         list_node_t *next = node->next;
-        pcb_t *task=pcb_from_node(node);
-        if (task->wakeup_time<=now){
+        tcb_t *thread=tcb_from_node(node);
+        if (thread->wakeup_time<=now){
             do_unblock(node);
         }
         node=next;

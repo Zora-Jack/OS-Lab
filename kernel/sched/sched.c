@@ -28,8 +28,7 @@ pcb_t idle_pcb[NR_CPUS];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 pcb_t pid0_pcb = {
     .pid = 0,
-    .kernel_sp = (ptr_t)pid0_stack,
-    .user_sp = (ptr_t)pid0_stack
+    .main_thread = {pid0_stack,pid0_stack}
 };
 
 LIST_HEAD(ready_queue);
@@ -157,10 +156,10 @@ static void reap_exited_processes(void){
             continue;
         }
         //未退出的不回收
-        if (target->status!=TASK_EXITED){
+        if (target->status!=PCB_EXIT){
             continue;
         }
-        if(current_running==target){
+        if(current_thread->process==target){
             continue;
         }
 
@@ -168,22 +167,22 @@ static void reap_exited_processes(void){
         freeKernelPage(target->kernel_stack_base);
 
         memset(target,0,sizeof(pcb_t));
-        target->status=TASK_EXITED;
-        list_init(&target->list);
+        target->status=PCB_EXIT;
+        list_init(&target->main_thread.sched_node);
         list_init(&target->wait_list);
     }
 }
-static void init_pcb_stack(
+static void init_thread_stack(
     ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
-    pcb_t *pcb,int argc, char **argv_base)
+    tcb_t *thread,reg_t arg0,reg_t arg1)
 {
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
     
     memset(pt_regs,0,sizeof(*pt_regs));
     pt_regs->regs[2]=user_stack;
-    pt_regs->regs[10]=argc;
-    pt_regs->regs[11]=(reg_t)argv_base;
+    pt_regs->regs[10]=arg0;//a0
+    pt_regs->regs[11]=arg1;//a1
     pt_regs->sepc=entry_point;
     pt_regs->sstatus=SR_SPIE;
 
@@ -192,8 +191,8 @@ static void init_pcb_stack(
     memset(pt_switchto,0,sizeof(*pt_switchto));
     pt_switchto->regs[0] = (reg_t)ret_from_exception;
     pt_switchto->regs[1] = (ptr_t)pt_switchto;
-    pcb->kernel_sp = (ptr_t)pt_switchto;
-    pcb->user_sp = user_stack;
+    thread->kernel_sp = (ptr_t)pt_switchto;
+    thread->user_sp = user_stack;
 
 }
 
@@ -268,10 +267,10 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
     new_pcb->kernel_stack_base = kernel_stack_base;
     new_pcb->user_stack_base = stack_kva;
     new_pcb->affinity_mask = mask;
-    new_pcb->running_cpu = -1;
+    new_pcb->main_thread.running_cpu = -1;
     new_pcb->cursor_x = 0;
     new_pcb->cursor_y = 0;
-    new_pcb->wakeup_time = 0;
+    new_pcb->main_thread.wakeup_time = 0;
     new_pcb->workload = -1;
     new_pcb->round_steps = 0;
     new_pcb->total_ticks = 0;
@@ -281,13 +280,16 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
     new_pcb->sched_weight = 16;
     new_pcb->kill_pending = 0;
     list_init(&new_pcb->wait_list);
-    init_pcb_stack(kernel_stack_base + PAGE_SIZE, user_sp, entry_point,
-                   new_pcb, argc, (char **)argv_va);
+    init_thread_stack(kernel_stack_base + PAGE_SIZE, user_sp, entry_point,
+                   &new_pcb->main_thread, (reg_t)argc, (reg_t)argv_va);
 
     /* 最后入队，让调度器只能看到已经准备好的进程。 */
     new_pcb->pid = process_id++;
-    new_pcb->status = TASK_READY;
-    list_add_tail(&new_pcb->list, &ready_queue);
+    new_pcb->main_thread.process = new_pcb;
+    list_init(&new_pcb->main_thread.sched_node);
+    new_pcb->status = PCB_ALIVE;
+    new_pcb->main_thread.status = TASK_READY;
+    list_add_tail(&new_pcb->main_thread.sched_node, &ready_queue);
     return new_pcb->pid;
 
 release_pgdir:
@@ -296,12 +298,14 @@ release_pgdir:
 }
 
 static void terminate_process(pcb_t *target){
-    if (target->status == TASK_READY ||
-        target->status == TASK_BLOCKED){
-            list_del(&target->list);
+    tcb_t *thread = &target->main_thread;
+    if (thread->status == TASK_READY ||
+        thread->status == TASK_BLOCKED){
+            list_del(&thread->sched_node);
     }
     
-    target->status=TASK_EXITED;
+    thread->status = TASK_EXITED;
+    target->status=PCB_EXIT;
     
     release_process_locks(target->pid);
 
@@ -312,13 +316,14 @@ static void terminate_process(pcb_t *target){
     
     
 }
-static pcb_t *pick_next_for_cpu(unsigned long cpu_id){
+static tcb_t *pick_next_for_cpu(unsigned long cpu_id){
     list_node_t *node;
 
     for (node=ready_queue.next;node!=&ready_queue;node=node->next){
-        pcb_t *task=pcb_from_node(node);
+        tcb_t *thread = tcb_from_node(node);
+        pcb_t *task = thread->process;
         if (task->affinity_mask & (1U<<cpu_id)){
-            return task;
+            return thread;
         }
     }
     return NULL;
@@ -340,24 +345,24 @@ void do_scheduler(void)
     // TODO: [p2-task1] Modify the current_running pointer.
     unsigned long cpu_id=get_current_cpu_id();
     assert(cpu_id < NR_CPUS);
-    pcb_t *prev=current_running;
-    pcb_t *next;
+    tcb_t *prev=current_thread;
+    tcb_t *next;
 
 
-    if(!is_idle_task(prev) && prev->status==TASK_RUNNING){
+    if(!is_idle_task(prev->process) && prev->status==TASK_RUNNING){
         //加入队列
         prev->status=TASK_READY;
-        list_add_tail(&prev->list, &ready_queue);
+        list_add_tail(&prev->sched_node, &ready_queue);
     }
     prev->running_cpu=-1;
     next=pick_next_for_cpu(cpu_id);
     //next=pick_next();
 
     if (next==NULL){
-        next=&idle_pcb[cpu_id];
+        next=&idle_pcb[cpu_id].main_thread;
     }
     else{
-        list_del(&next->list);
+        list_del(&next->sched_node);
     }
     next->status = TASK_RUNNING;
     next->running_cpu = (int)cpu_id;
@@ -365,7 +370,7 @@ void do_scheduler(void)
     
     // TODO: [p2-task1] switch_to current_running
     if (prev!=next){
-        uintptr_t root_pa = kva2pa(next->pgdir);
+        uintptr_t root_pa = kva2pa(next->process->pgdir);
         unsigned long root_ppn = root_pa >> NORMAL_PAGE_SHIFT;
         set_satp(SATP_MODE_SV39,0,root_ppn);
         local_flush_tlb_all();
@@ -381,30 +386,30 @@ void do_sleep(uint32_t sleep_time)
     // 1. block the current_running
     // 2. set the wake up time for the blocked task
     // 3. reschedule because the current_running is blocked.
-    current_running->wakeup_time=get_timer()+sleep_time;
-    do_block(&current_running->list,&sleep_queue);
+    current_thread->wakeup_time=get_timer()+sleep_time;
+    do_block(&current_thread->sched_node,&sleep_queue);
 }
 
-void do_block(list_node_t *pcb_node, list_head *queue)
+void do_block(list_node_t *node, list_head *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
-    list_add_tail(pcb_node,queue);
-    pcb_t * pcb=pcb_from_node(pcb_node);
-    pcb->status=TASK_BLOCKED;
+    tcb_t *thread = tcb_from_node(node);
+    list_add_tail(node,queue);
+    thread->status=TASK_BLOCKED;
     do_scheduler();
 }
 
-void do_unblock(list_node_t *pcb_node)
+void do_unblock(list_node_t *node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
-    pcb_t * pcb=pcb_from_node(pcb_node);
+    tcb_t *thread = tcb_from_node(node);
     // 原加权调度的唤醒补偿，轮转调度不使用。
     // if (pcb->vruntime < min_vruntime) {
     //     pcb->vruntime = min_vruntime;
     // }
-    pcb->status=TASK_READY;
-    list_del(pcb_node);
-    list_add_tail(pcb_node,&ready_queue);
+    thread->status=TASK_READY;
+    list_del(node);
+    list_add_tail(node,&ready_queue);
 }
 
 long do_set_sche_workload(int workload)
@@ -412,7 +417,7 @@ long do_set_sche_workload(int workload)
      if (workload <= 0) {
         return -1;
     }
-    pcb_t *task = current_running;
+    pcb_t *task = current_thread->process;
     // 保留 workload 接口和参数检查；轮转调度不使用以下旧统计。
     // uint64_t now = get_ticks();
     // account_running(task,now);
@@ -446,19 +451,19 @@ void do_process_show(void){
     printk("PID   STATUS   MASK   CPU\n");
     for (int i=0;i<NUM_MAX_TASK;i++){
         
-        if (pcb[i].pid <= 0 || pcb[i].status == TASK_EXITED) {
+        if (pcb[i].pid <= 0 || pcb[i].status == PCB_EXIT) {
             continue;
         }
-        if (pcb[i].status == TASK_RUNNING) {
+        if (pcb[i].main_thread.status == TASK_RUNNING) {
             printk("%d   %d   0x%x   %d\n",
             pcb[i].pid,
-            pcb[i].status,
+            pcb[i].main_thread.status,
             pcb[i].affinity_mask,
-            pcb[i].running_cpu);
+            pcb[i].main_thread.running_cpu);
         } else {
             printk("%d   %d   0x%x   -\n",
             pcb[i].pid,
-            pcb[i].status,
+            pcb[i].main_thread.status,
             pcb[i].affinity_mask);
         }
     }
@@ -470,7 +475,7 @@ int do_kill(pid_t pid){
     }
     pcb_t *target=NULL;
     for (int i=0;i<NUM_MAX_TASK;i++){
-        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+        if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
         }
@@ -478,11 +483,11 @@ int do_kill(pid_t pid){
     if (target==NULL){
         return 0;
     }
-    int kill_self = (target==current_running);
+    int kill_self = (target==current_thread->process);
     if (kill_self){
         do_exit();
     }
-    else if (target->status==TASK_RUNNING){
+    else if (target->main_thread.status==TASK_RUNNING){
         target->kill_pending=1;
         return 1;
     }
@@ -494,12 +499,12 @@ int do_kill(pid_t pid){
 
 }
 int do_waitpid(pid_t pid){
-    if (pid<=0 || pid==current_running->pid){
+    if (pid<=0 || pid==current_thread->process->pid){
         return 0;
     }
     pcb_t *target=NULL;
     for (int i=0;i<NUM_MAX_TASK;i++){
-        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+        if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
         }
@@ -507,18 +512,18 @@ int do_waitpid(pid_t pid){
     if (target==NULL){
         return 0;
     }
-    do_block(&current_running->list,&target->wait_list);
+    do_block(&current_thread->sched_node,&target->wait_list);
 
     return pid;
 }
 pid_t do_exec(char *name, int argc, char *argv[]){
     uint32_t mask;
     //继承父进程的mask
-    if (is_idle_task(current_running)){
+    if (is_idle_task(current_thread->process)){
         mask=CPU_MASK_ALL;
     }
     else{
-        mask=current_running->affinity_mask;
+        mask=current_thread->process->affinity_mask;
     }
     return init_pcb(name,argc,argv,mask);
 }
@@ -536,7 +541,7 @@ int do_set_affinity(pid_t pid,uint32_t mask){
     }
     pcb_t *target=NULL;
     for (int i=0;i<NUM_MAX_TASK;i++){
-        if (pcb[i].pid==pid && pcb[i].status!=TASK_EXITED){
+        if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
         }
@@ -545,7 +550,7 @@ int do_set_affinity(pid_t pid,uint32_t mask){
         return 0;
     }
     target->affinity_mask=mask;
-    if (target==current_running){
+    if (target==current_thread->process){
         unsigned long cpu_id=get_current_cpu_id();
         if ((mask &(1U<<cpu_id))==0){
             do_scheduler();
@@ -554,10 +559,10 @@ int do_set_affinity(pid_t pid,uint32_t mask){
     return 1;
 }
 void do_exit(void){
-    terminate_process(current_running);
+    terminate_process(current_thread->process);
     do_scheduler();
     assert(0);
 }
 pid_t do_getpid(){
-    return current_running->pid;
+    return current_thread->process->pid;
 }

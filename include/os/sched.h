@@ -63,32 +63,59 @@ typedef enum {
     TASK_EXITED,
 } task_status_t;
 
+typedef enum {
+    PCB_ALIVE,
+    PCB_EXIT
+} pcb_state_t;
+
+typedef struct pcb pcb_t;
+
+/*Thread control block*/
+typedef struct tcb
+{
+    reg_t kernel_sp;
+    reg_t user_sp;
+
+    ptr_t kernel_stack_base;
+    uintptr_t user_stack_va;
+
+    pcb_t *process;
+    pid_t tid;
+    /* BLOCK | READY | RUNNING */
+    task_status_t status;
+    int running_cpu;
+    list_node_t sched_node;
+    uint64_t wakeup_time;
+}tcb_t;
+
+_Static_assert(__builtin_offsetof(tcb_t,kernel_sp)==0,"kernel_sp must be at offset 0");
+_Static_assert(__builtin_offsetof(tcb_t,user_sp)==8,"user_sp must be at offset 8");
+
+
 /* Process Control Block */
 typedef struct pcb
 {
     /* register context */
     // NOTE: this order must be preserved, which is defined in regs.h!!
-    reg_t kernel_sp;
-    reg_t user_sp;
+    tcb_t main_thread;
     ptr_t kernel_stack_base;
     ptr_t user_stack_base;
 
     /* previous, next pointer */
-    list_node_t list;
     list_head wait_list;
 
     /* process id */
     pid_t pid;
 
-    /* BLOCK | READY | RUNNING */
-    task_status_t status;
+    /*ALIVE | EXIT*/
+    pcb_state_t status;
 
     /* cursor position */
     int cursor_x;
     int cursor_y;
 
     /* time(seconds) to wake up sleeping PCB */
-    uint64_t wakeup_time;
+    //uint64_t wakeup_time;
 
     int workload;
     int round_steps;
@@ -100,11 +127,14 @@ typedef struct pcb
     int kill_pending;
 
     uint32_t affinity_mask;
-    int running_cpu;
+
 
     uintptr_t pgdir;
 
+
 } pcb_t;
+_Static_assert(__builtin_offsetof(pcb_t, main_thread) == 0,
+               "main_thread must be at offset 0 during scheduler migration");
 
 /* ready queue to run */
 extern list_head ready_queue;
@@ -113,23 +143,21 @@ extern list_head ready_queue;
 extern list_head sleep_queue;
 
 /* current running task PCB */
-register pcb_t * current_running asm("tp");
+register tcb_t * current_thread asm("tp");
 extern pid_t process_id;
 
 extern pcb_t idle_pcb[NR_CPUS];
 extern const ptr_t pid0_stack;
 extern void ret_from_exception(void);
 
-extern void switch_to(pcb_t *prev, pcb_t *next);
+extern void switch_to(tcb_t *prev, tcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);
-/* 从 PCB 的链表节点获取所属 PCB。 */
-static inline pcb_t *pcb_from_node(list_node_t *node)
-{
-    return (pcb_t *)((char *)node - __builtin_offsetof(pcb_t, list));
+static inline tcb_t *tcb_from_node(list_node_t *node){
+    return (tcb_t *)((char *)node - __builtin_offsetof(tcb_t, sched_node));
 }
 
 long do_set_sche_workload(int workload);

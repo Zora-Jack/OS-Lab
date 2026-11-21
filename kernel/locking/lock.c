@@ -73,10 +73,10 @@ int do_mutex_lock_init(int key)
 }
 static void acquire_mutex(mutex_lock_t *mutex){
     while (!spin_lock_try_acquire(&mutex->lock)){
-        do_block(&current_running->list,&mutex->block_queue);
+        do_block(&current_thread->sched_node,&mutex->block_queue);
         
     }
-    mutex->owner_pid= current_running->pid;
+    mutex->owner_pid= current_thread->process->pid;
 }
 
 void do_mutex_lock_acquire(int mlock_idx)
@@ -104,7 +104,7 @@ void do_mutex_lock_release(int mlock_idx)
     if (mlock_idx < 0 || mlock_idx >= mutex_count) {
         return;
     }
-    if (mutex->owner_pid!=current_running->pid){
+    if (mutex->owner_pid!=current_thread->process->pid){
         return;
     }
 
@@ -179,7 +179,7 @@ void do_barrier_wait(int bar_idx){
         }
     }
     else{
-        do_block(&current_running->list, &barrier->block_queue);
+        do_block(&current_thread->sched_node, &barrier->block_queue);
     }
 }
 void do_barrier_destroy(int bar_idx){
@@ -233,7 +233,7 @@ int do_condition_init(int key){
 }
 static void wait_condition(condition_t *cond,mutex_lock_t *mutex){
     release_mutex(mutex);
-     do_block(&current_running->list,&cond->block_queue);
+     do_block(&current_thread->sched_node,&cond->block_queue);
     acquire_mutex(mutex);
 }
 void do_condition_wait(int cond_idx, int mutex_idx){
@@ -248,7 +248,7 @@ void do_condition_wait(int cond_idx, int mutex_idx){
         return;
     }
     mutex_lock_t *lock = &mlocks[mutex_idx];
-    if (lock->owner_pid!=current_running->pid){
+    if (lock->owner_pid!=current_thread->process->pid){
         return;
     }
     wait_condition(cond,lock);
@@ -368,7 +368,7 @@ int do_semaphore_down(int sema_idx){
             sema->value--;
             return SEMA_OK;
         }
-        do_block(&current_running->list,&sema->block_queue);
+        do_block(&current_thread->sched_node,&sema->block_queue);
     }
 
 }
