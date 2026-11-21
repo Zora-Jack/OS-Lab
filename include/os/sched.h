@@ -33,7 +33,7 @@
 #include <os/list.h>
 #include <os/smp.h>
 
-#define NUM_MAX_TASK 16
+#define MAX_PROCESSES 16
 #define CPU_MASK_ALL ((1U << NR_CPUS) -1U)
 
 /* used to save register infomation */
@@ -86,6 +86,10 @@ typedef struct tcb
     int running_cpu;
     list_node_t sched_node;
     uint64_t wakeup_time;
+
+    /* cursor position */
+    int cursor_x;
+    int cursor_y;
 }tcb_t;
 
 _Static_assert(__builtin_offsetof(tcb_t,kernel_sp)==0,"kernel_sp must be at offset 0");
@@ -98,21 +102,15 @@ typedef struct pcb
     /* register context */
     // NOTE: this order must be preserved, which is defined in regs.h!!
     tcb_t main_thread;
-    ptr_t kernel_stack_base;
-    ptr_t user_stack_base;
 
     /* previous, next pointer */
-    list_head wait_list;
+    list_head waitpid_queue;
 
     /* process id */
     pid_t pid;
 
     /*ALIVE | EXIT*/
     pcb_state_t status;
-
-    /* cursor position */
-    int cursor_x;
-    int cursor_y;
 
     /* time(seconds) to wake up sleeping PCB */
     //uint64_t wakeup_time;

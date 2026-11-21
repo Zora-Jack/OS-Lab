@@ -18,11 +18,11 @@
 
 1:
 //用户态重新找到内核态起点压栈
-  sd sp,PCB_USER_SP(tp)
-  ld sp,PCB_KERNEL_SP(tp)
+  sd sp,TCB_USER_SP(tp)
+  ld sp,TCB_KERNEL_SP(tp)
   addi sp,sp,-(OFFSET_SIZE)
   sd t0,OFFSET_REG_T0(sp)
-  ld t0,PCB_USER_SP(tp)
+  ld t0,TCB_USER_SP(tp)
 
 2:
   sd t0,OFFSET_REG_SP(sp)
@@ -101,7 +101,7 @@
   
 
   addi t0,sp,OFFSET_SIZE
-  sd t0,PCB_KERNEL_SP(tp)
+  sd t0,TCB_KERNEL_SP(tp)
   csrw CSR_SSCRATCH,tp
 
   j 2f
@@ -190,11 +190,11 @@ ENTRY(switch_to)
   sd s11, SWITCH_TO_S11(sp)
 
   // Record the previous process's saved context address in its PCB.
-  sd sp, PCB_KERNEL_SP(a0)
+  sd sp, TCB_KERNEL_SP(a0)
 
   /* TODO: [p2-task1] restore all callee save registers from kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
-  ld sp, PCB_KERNEL_SP(a1)
+  ld sp, TCB_KERNEL_SP(a1)
   ld ra, SWITCH_TO_RA(sp)
   ld s0, SWITCH_TO_S0(sp)
   ld s1, SWITCH_TO_S1(sp)

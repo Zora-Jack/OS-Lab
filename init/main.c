@@ -112,7 +112,7 @@ static void init_idle_pcb(unsigned long hartid){
     idle->pgdir=pa2kva(PGDIR_PA);
 
     list_init(&idle->main_thread.sched_node);
-    list_init(&idle->wait_list);
+    list_init(&idle->waitpid_queue);
 
     current_thread=&idle->main_thread;
 }

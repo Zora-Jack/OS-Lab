@@ -23,7 +23,7 @@
 #define EXEC_MAX_ARGC       16
 #define EXEC_ARG_AREA_SIZE  1024
 
-pcb_t pcb[NUM_MAX_TASK];
+pcb_t pcb[MAX_PROCESSES];
 pcb_t idle_pcb[NR_CPUS];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 pcb_t pid0_pcb = {
@@ -149,7 +149,7 @@ static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_byt
     return 1;
 }
 static void reap_exited_processes(void){
-    for (int i=0;i<NUM_MAX_TASK;i++){
+    for (int i=0;i<MAX_PROCESSES;i++){
         pcb_t *target = &pcb[i];
         //空闲槽位不回收
         if (target->pid==0){
@@ -164,12 +164,12 @@ static void reap_exited_processes(void){
         }
 
         free_user_pgdir(target->pgdir);
-        freeKernelPage(target->kernel_stack_base);
+        freeKernelPage(target->main_thread.kernel_stack_base);
 
         memset(target,0,sizeof(pcb_t));
         target->status=PCB_EXIT;
         list_init(&target->main_thread.sched_node);
-        list_init(&target->wait_list);
+        list_init(&target->waitpid_queue);
     }
 }
 static void init_thread_stack(
@@ -193,6 +193,8 @@ static void init_thread_stack(
     pt_switchto->regs[1] = (ptr_t)pt_switchto;
     thread->kernel_sp = (ptr_t)pt_switchto;
     thread->user_sp = user_stack;
+    thread->cursor_x = 0;
+    thread->cursor_y = 0;
 
 }
 
@@ -215,7 +217,7 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
 
     /* 先确认有空槽，等初始现场准备好后再分配 PID。 */
     pcb_t *new_pcb = NULL;
-    for (int slot = 0; slot < NUM_MAX_TASK; ++slot) {
+    for (int slot = 0; slot < MAX_PROCESSES; ++slot) {
         if (pcb[slot].pid == 0) {
             new_pcb = &pcb[slot];
             break;
@@ -264,12 +266,10 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
 
     /* 所有分配均已成功，现在把资源和初始运行状态交给 PCB。 */
     new_pcb->pgdir = pgdir;
-    new_pcb->kernel_stack_base = kernel_stack_base;
-    new_pcb->user_stack_base = stack_kva;
+    new_pcb->main_thread.kernel_stack_base = kernel_stack_base;
+    new_pcb->main_thread.user_stack_va = stack_va;
     new_pcb->affinity_mask = mask;
     new_pcb->main_thread.running_cpu = -1;
-    new_pcb->cursor_x = 0;
-    new_pcb->cursor_y = 0;
     new_pcb->main_thread.wakeup_time = 0;
     new_pcb->workload = -1;
     new_pcb->round_steps = 0;
@@ -279,7 +279,7 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
     new_pcb->vruntime = 0;
     new_pcb->sched_weight = 16;
     new_pcb->kill_pending = 0;
-    list_init(&new_pcb->wait_list);
+    list_init(&new_pcb->waitpid_queue);
     init_thread_stack(kernel_stack_base + PAGE_SIZE, user_sp, entry_point,
                    &new_pcb->main_thread, (reg_t)argc, (reg_t)argv_va);
 
@@ -309,9 +309,9 @@ static void terminate_process(pcb_t *target){
     
     release_process_locks(target->pid);
 
-    while (!list_empty(&target->wait_list))
+    while (!list_empty(&target->waitpid_queue))
     {
-        do_unblock(target->wait_list.next);
+        do_unblock(target->waitpid_queue.next);
     }
     
     
@@ -449,7 +449,7 @@ long do_set_sche_workload(int workload)
 
 void do_process_show(void){
     printk("PID   STATUS   MASK   CPU\n");
-    for (int i=0;i<NUM_MAX_TASK;i++){
+    for (int i=0;i<MAX_PROCESSES;i++){
         
         if (pcb[i].pid <= 0 || pcb[i].status == PCB_EXIT) {
             continue;
@@ -474,7 +474,7 @@ int do_kill(pid_t pid){
         return 0;
     }
     pcb_t *target=NULL;
-    for (int i=0;i<NUM_MAX_TASK;i++){
+    for (int i=0;i<MAX_PROCESSES;i++){
         if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
@@ -503,7 +503,7 @@ int do_waitpid(pid_t pid){
         return 0;
     }
     pcb_t *target=NULL;
-    for (int i=0;i<NUM_MAX_TASK;i++){
+    for (int i=0;i<MAX_PROCESSES;i++){
         if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
@@ -512,7 +512,7 @@ int do_waitpid(pid_t pid){
     if (target==NULL){
         return 0;
     }
-    do_block(&current_thread->sched_node,&target->wait_list);
+    do_block(&current_thread->sched_node,&target->waitpid_queue);
 
     return pid;
 }
@@ -540,7 +540,7 @@ int do_set_affinity(pid_t pid,uint32_t mask){
         return 0;
     }
     pcb_t *target=NULL;
-    for (int i=0;i<NUM_MAX_TASK;i++){
+    for (int i=0;i<MAX_PROCESSES;i++){
         if (pcb[i].pid==pid && pcb[i].status!=PCB_EXIT){
             target = &pcb[i];
             break;
