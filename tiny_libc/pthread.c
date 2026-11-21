@@ -1,4 +1,5 @@
 #include <pthread.h>
+#include <stddef.h>
 
 /* TODO:[P4-task4] pthread_create/wait */
 void pthread_create(pthread_t *thread,
@@ -6,6 +7,10 @@ void pthread_create(pthread_t *thread,
                    void *arg)
 {
     /* TODO: [p4-task4] implement pthread_create */
+    if (thread == NULL) {
+        return;
+    }
+    *thread = sys_thread_create(start_routine, arg);
 }
 
 int pthread_join(pthread_t thread)

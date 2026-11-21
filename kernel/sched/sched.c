@@ -625,3 +625,18 @@ tcb_t *prepare_extra_thread(pcb_t *process){
     thread->user_stack_va = user_stack_va;
     return thread;
 }
+
+long do_thread_create(uintptr_t entry,uintptr_t arg){
+    if (entry==0){
+        return -1;
+    }
+
+    tcb_t *thread = prepare_extra_thread(current_thread->process);
+    if (thread == NULL) {
+        return -1;
+    }
+    init_thread_stack(thread->kernel_stack_base+PAGE_SIZE,thread->user_stack_va+PAGE_SIZE,entry,thread,(reg_t)arg,0);
+    thread->status=TASK_READY;
+    list_add_tail(&thread->sched_node,&ready_queue);
+    return thread->tid;
+}

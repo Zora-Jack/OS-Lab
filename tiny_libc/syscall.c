@@ -274,6 +274,10 @@ int sys_set_affinity(pid_t pid, uint32_t mask)
         pid, mask, IGNORE, IGNORE, IGNORE);
 }
 
+pthread_t sys_thread_create(void (*start_routine)(void *),void *arg){
+    return (pthread_t)invoke_syscall(SYSCALL_THREAD_CREATE,(long)start_routine,(long)arg,0,0,0);
+}
+
 void* sys_shmpageget(int key)
 {
     /* TODO: [p4-task4] call invoke_syscall to implement sys_shmpageget */

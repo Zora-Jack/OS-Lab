@@ -180,4 +180,6 @@ extern pid_t do_exec_affinity(char *name,int argc,char *argv[],uint32_t mask);
 extern int do_set_affinity(pid_t pid,uint32_t mask);
 /************************************************************/
 
+long do_thread_create(uintptr_t entry,uintptr_t arg);
+
 #endif

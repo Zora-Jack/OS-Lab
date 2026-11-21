@@ -69,6 +69,7 @@ pid_t sys_exec_affinity(char *name, int argc, char **argv,
 
 int sys_set_affinity(pid_t pid, uint32_t mask);
 
+pthread_t sys_thread_create(void(*start_routine)(void *),void *arg);
 /* TODO: [P4-task5] shmpageget/dt */
 /* shmpageget/dt */
 void* sys_shmpageget(int key);
