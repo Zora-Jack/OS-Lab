@@ -1,19 +1,23 @@
 #include <pthread.h>
 #include <stddef.h>
 
-/* TODO:[P4-task4] pthread_create/wait */
+static void thread_start(void (*fn)(void *), void *arg)
+{
+    fn(arg);
+    sys_thread_exit();
+}
+
 void pthread_create(pthread_t *thread,
                    void (*start_routine)(void*),
                    void *arg)
 {
-    /* TODO: [p4-task4] implement pthread_create */
     if (thread == NULL) {
         return;
     }
-    *thread = sys_thread_create(start_routine, arg);
+    *thread = sys_thread_create(start_routine, thread_start, arg);
 }
 
 int pthread_join(pthread_t thread)
 {
-    /* TODO: [p4-task4] implement pthread_join */
+    return sys_thread_join(thread);
 }

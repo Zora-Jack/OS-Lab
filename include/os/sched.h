@@ -87,6 +87,8 @@ typedef struct tcb
     int running_cpu;
     list_node_t sched_node;
     list_node_t process_node;
+    list_head join_queue;
+    bool join_claimed;
     uint64_t wakeup_time;
 
     /* cursor position */
@@ -180,6 +182,8 @@ extern pid_t do_exec_affinity(char *name,int argc,char *argv[],uint32_t mask);
 extern int do_set_affinity(pid_t pid,uint32_t mask);
 /************************************************************/
 
-long do_thread_create(uintptr_t entry,uintptr_t arg);
+long do_thread_create(uintptr_t fn, uintptr_t entry, uintptr_t arg);
+void do_thread_exit(void);
+int do_thread_join(pid_t tid);
 
 #endif

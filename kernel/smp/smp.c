@@ -23,10 +23,32 @@ void wakeup_other_hart()
     send_ipi(&hart_mask);
 }
 
+// Requests are issued under the kernel lock. A remote hart services them at
+// trap entry (including timer interrupts), even while spinning for that lock.
+static unsigned int tlb_flush_pending[NR_CPUS];
+
+void flush_remote_tlbs(unsigned long cpu_mask)
+{
+    for (unsigned int cpu = 0; cpu < NR_CPUS; ++cpu) {
+        if (cpu_mask & (1UL << cpu)) {
+            __atomic_store_n(&tlb_flush_pending[cpu], 1, __ATOMIC_RELEASE);
+            while (__atomic_load_n(&tlb_flush_pending[cpu], __ATOMIC_ACQUIRE)) {
+                asm volatile("nop");
+            }
+        }
+    }
+}
+
 void lock_kernel()
 {
     /* TODO: P3-TASK3 multicore*/
-    spin_lock_acquire(&kernel_lock);
+    unsigned int cpu = get_current_cpu_id();
+    do {
+        if (__atomic_load_n(&tlb_flush_pending[cpu], __ATOMIC_ACQUIRE)) {
+            local_flush_tlb_all();
+            __atomic_store_n(&tlb_flush_pending[cpu], 0, __ATOMIC_RELEASE);
+        }
+    } while (!spin_lock_try_acquire(&kernel_lock));
 }
 
 void unlock_kernel()

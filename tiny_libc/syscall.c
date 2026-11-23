@@ -274,8 +274,21 @@ int sys_set_affinity(pid_t pid, uint32_t mask)
         pid, mask, IGNORE, IGNORE, IGNORE);
 }
 
-pthread_t sys_thread_create(void (*start_routine)(void *),void *arg){
-    return (pthread_t)invoke_syscall(SYSCALL_THREAD_CREATE,(long)start_routine,(long)arg,0,0,0);
+pthread_t sys_thread_create(void (*fn)(void *),
+                            void (*entry)(void (*)(void *), void *),
+                            void *arg)
+{
+    return (pthread_t)invoke_syscall(SYSCALL_THREAD_CREATE, (long)fn, (long)entry, (long)arg, 0, 0);
+}
+
+int sys_thread_join(pthread_t tid)
+{
+    return (int)invoke_syscall(SYSCALL_THREAD_JOIN, tid, 0, 0, 0, 0);
+}
+
+void sys_thread_exit(void)
+{
+    invoke_syscall(SYSCALL_THREAD_EXIT, 0, 0, 0, 0, 0);
 }
 
 void* sys_shmpageget(int key)

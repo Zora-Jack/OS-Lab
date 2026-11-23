@@ -1,4 +1,6 @@
 #include <os/mm.h>
+#include <os/smp.h>
+#include <assert.h>
 #include <os/string.h>
 #include <os/list.h>
 #include <os/task.h>
@@ -431,6 +433,18 @@ void freeUserPage(ptr_t base){
     free_page_t *page = (free_page_t *)base;
     page->next=user_free_list;
     user_free_list=page;
+}
+
+void free_thread_stack_page(uintptr_t va, uintptr_t pgdir, unsigned long other_cpus)
+{
+    // Thread stacks are eagerly mapped and never enter the demand-page FIFO.
+    PTE *leaf = get_or_create_leaf_slot(va, pgdir);
+    assert(leaf && get_attribute(*leaf, _PAGE_PRESENT));
+    uintptr_t page = pa2kva(get_pa(*leaf));
+    *leaf = 0;
+    local_flush_tlb_page(va);
+    flush_remote_tlbs(other_cpus);
+    freeUserPage(page);
 }
 
 uintptr_t alloc_new_user_page(uintptr_t va,uintptr_t pgdir){

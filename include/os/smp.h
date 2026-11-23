@@ -5,6 +5,7 @@
 extern void smp_init();
 extern void wakeup_other_hart();
 extern uint64_t get_current_cpu_id();
+void flush_remote_tlbs(unsigned long cpu_mask);
 extern void lock_kernel();
 extern void unlock_kernel();
 

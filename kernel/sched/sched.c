@@ -151,6 +151,31 @@ static int check_exec_args(const char *name,int argc,char *argv[],size_t arg_byt
     }
     return 1;
 }
+static tcb_t *thread_from_process_node(list_node_t *node)
+{
+    return (tcb_t *)((char *)node - __builtin_offsetof(tcb_t, process_node));
+}
+
+// Switching away already flushes that hart's TLB. Only siblings still running
+// in this address space can retain the old stack translation.
+static unsigned long other_cpus_in_process(pcb_t *process)
+{
+    unsigned long mask = 0;
+    for (list_node_t *node = process->threads.next; node != &process->threads;
+         node = node->next) {
+        tcb_t *thread = thread_from_process_node(node);
+        if (thread != current_thread && thread->running_cpu >= 0) {
+            mask |= 1UL << thread->running_cpu;
+        }
+    }
+    return mask;
+}
+
+static void release_tcb_slot(tcb_t *thread){
+    list_del(&thread->process_node);
+    memset(thread,0,sizeof(*thread));
+}
+
 static void reap_exited_processes(void){
     for (int i=0;i<MAX_PROCESSES;i++){
         pcb_t *target = &pcb[i];
@@ -162,10 +187,20 @@ static void reap_exited_processes(void){
         if (target->status!=PCB_EXIT){
             continue;
         }
-        if(current_thread->process==target){
+        if (current_thread->process == target || other_cpus_in_process(target)) {
             continue;
         }
 
+        // The page-table teardown frees every remaining user stack exactly once.
+        list_node_t *node = target->threads.next;
+        while (node != &target->threads) {
+            tcb_t *thread = thread_from_process_node(node);
+            node = node->next;
+            if (thread != &target->main_thread) {
+                freeKernelPage(thread->kernel_stack_base);
+                release_tcb_slot(thread);
+            }
+        }
         free_user_pgdir(target->pgdir);
         freeKernelPage(target->main_thread.kernel_stack_base);
 
@@ -306,25 +341,33 @@ release_pgdir:
     return 0;
 }
 
-static void terminate_process(pcb_t *target){
-    tcb_t *thread = &target->main_thread;
-    if (thread->status == TASK_READY ||
-        thread->status == TASK_BLOCKED){
+static void terminate_process(pcb_t *target)
+{
+    target->kill_pending = 1;
+    for (list_node_t *node = target->threads.next; node != &target->threads;
+         node = node->next) {
+        tcb_t *thread = thread_from_process_node(node);
+        if (thread->status == TASK_READY || thread->status == TASK_BLOCKED) {
             list_del(&thread->sched_node);
+        }
+        // A remote running thread stops at its own trap or syscall boundary.
+        if (thread->running_cpu < 0 || thread == current_thread) {
+            thread->status = TASK_EXITED;
+        }
     }
-    
-    thread->status = TASK_EXITED;
-    target->status=PCB_EXIT;
-    
-    release_process_locks(target->pid);
 
-    while (!list_empty(&target->waitpid_queue))
-    {
+    if (other_cpus_in_process(target)) {
+        return;
+    }
+    // The last running thread switches away under the kernel lock before
+    // another hart can resume a waiter or reap its stack and page table.
+    target->status = PCB_EXIT;
+    release_process_locks(target->pid);
+    while (!list_empty(&target->waitpid_queue)) {
         do_unblock(target->waitpid_queue.next);
     }
-    
-    
 }
+
 static tcb_t *pick_next_for_cpu(unsigned long cpu_id){
     list_node_t *node;
 
@@ -492,20 +535,11 @@ int do_kill(pid_t pid){
     if (target==NULL){
         return 0;
     }
-    int kill_self = (target==current_thread->process);
-    if (kill_self){
+    if (target == current_thread->process) {
         do_exit();
     }
-    else if (target->main_thread.status==TASK_RUNNING){
-        target->kill_pending=1;
-        return 1;
-    }
-    else {
-        terminate_process(target);
-        return 1;
-    }
+    terminate_process(target);
     return 1;
-
 }
 int do_waitpid(pid_t pid){
     if (pid<=0 || pid==current_thread->process->pid){
@@ -589,17 +623,13 @@ tcb_t *alloc_extra_tcb(pcb_t *process){
         thread->status = TASK_NEW;
         thread->running_cpu = -1;
         list_init(&thread->sched_node);
+        list_init(&thread->join_queue);
         list_init(&thread->process_node);
         list_add_tail(&thread->process_node,&process->threads);
         return thread;
     }
     return NULL;
 
-}
-
-void cancel_new_tcb(tcb_t *thread){
-    list_del(&thread->process_node);
-    memset(thread,0,sizeof(*thread));
 }
 
 tcb_t *prepare_extra_thread(pcb_t *process){
@@ -612,12 +642,12 @@ tcb_t *prepare_extra_thread(pcb_t *process){
 
     ptr_t kernel_stack_base = allocKernelPage(1);
     if (kernel_stack_base==0){
-        cancel_new_tcb(thread);
+        release_tcb_slot(thread);
         return NULL;
     }
     if (alloc_new_user_page(user_stack_va,process->pgdir)==0){
         freeKernelPage(kernel_stack_base);
-        cancel_new_tcb(thread);
+        release_tcb_slot(thread);
         return NULL;
     }
 
@@ -626,8 +656,53 @@ tcb_t *prepare_extra_thread(pcb_t *process){
     return thread;
 }
 
-long do_thread_create(uintptr_t entry,uintptr_t arg){
-    if (entry==0){
+void do_thread_exit(void)
+{
+    if (current_thread == &current_thread->process->main_thread) {
+        do_exit();
+    }
+    current_thread->status = TASK_EXITED;
+    if (!list_empty(&current_thread->join_queue)) {
+        do_unblock(current_thread->join_queue.next);
+    }
+    do_scheduler();
+    assert(0);
+}
+
+int do_thread_join(pid_t tid)
+{
+    pcb_t *process = current_thread->process;
+    if (tid <= 0 || tid == current_thread->tid) {
+        return -1;
+    }
+
+    for (list_node_t *node = process->threads.next; node != &process->threads;
+         node = node->next) {
+        tcb_t *target = thread_from_process_node(node);
+        if (target->tid != tid) {
+            continue;
+        }
+        if (target->join_claimed) {
+            return -1;
+        }
+        target->join_claimed = true;
+        if (target->status != TASK_EXITED) {
+            do_block(&current_thread->sched_node, &target->join_queue);
+        }
+        // The kernel lock is handed over after the exiting thread switches stacks.
+        assert(target->status == TASK_EXITED && target->running_cpu == -1);
+        free_thread_stack_page(target->user_stack_va, process->pgdir,
+                               other_cpus_in_process(process));
+        freeKernelPage(target->kernel_stack_base);
+        release_tcb_slot(target);
+        return 0;
+    }
+    return -1;
+}
+
+long do_thread_create(uintptr_t fn, uintptr_t entry, uintptr_t arg)
+{
+    if (fn == 0 || entry == 0) {
         return -1;
     }
 
@@ -635,7 +710,7 @@ long do_thread_create(uintptr_t entry,uintptr_t arg){
     if (thread == NULL) {
         return -1;
     }
-    init_thread_stack(thread->kernel_stack_base+PAGE_SIZE,thread->user_stack_va+PAGE_SIZE,entry,thread,(reg_t)arg,0);
+    init_thread_stack(thread->kernel_stack_base+PAGE_SIZE,thread->user_stack_va+PAGE_SIZE,entry,thread,(reg_t)fn,(reg_t)arg);
     thread->status=TASK_READY;
     list_add_tail(&thread->sched_node,&ready_queue);
     return thread->tid;

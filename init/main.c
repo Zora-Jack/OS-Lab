@@ -184,6 +184,8 @@ static void init_syscall(void)
     syscall[SYSCALL_EXEC_AFFINITY] = (long(*)())do_exec_affinity;
     syscall[SYSCALL_SET_AFFINITY] = (long(*)())do_set_affinity;
     syscall[SYSCALL_THREAD_CREATE] = (long(*)())do_thread_create;
+    syscall[SYSCALL_THREAD_JOIN] = (long(*)())do_thread_join;
+    syscall[SYSCALL_THREAD_EXIT] = (long(*)())do_thread_exit;
 }
 /************************************************************/
 

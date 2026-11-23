@@ -60,6 +60,9 @@ static void handle_page_fault(regs_context_t *regs, uint64_t stval,
         handle_other(regs,stval,scause);
         return;
     }
+    if (current_thread->process->kill_pending) {
+        do_exit();
+    }
     uintptr_t page_va = ROUNDDOWN(stval,PAGE_SIZE);
     if (alloc_page_on_fault(page_va,current_thread->process->pgdir)==0){
         handle_other(regs,stval,scause);
