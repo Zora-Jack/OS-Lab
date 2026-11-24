@@ -6,6 +6,7 @@
 
 // kernel address (move kernel to here, and jmp here to start kernel)
 .equ kernel, 0x50202000
+.equ max_read_sectors, 64
 
 // BIOS function entry (jump here to use BIOS APIs)
 .equ bios_func_entry, 0x50150000
@@ -28,14 +29,29 @@ main:
 	li a7,BIOS_PUTSTR
 	jal bios_func_entry
 
-	// TODO: [p1-task2] call BIOS to read kernel in SD card
-
-	li a0,kernel
-	li t0,os_size_loc
-	lh a1,0(t0)
-	li a2,1
-	li a7,BIOS_SDREAD
+	// s0: 下一批的目标地址，s1: 剩余扇区数，s2: 下一批的起始扇区
+	li s0, kernel
+	li t0, os_size_loc
+	lhu s1, 0(t0)
+	beqz s1, stop
+	li s2, 1
+read_kernel_batch:
+	li s4, max_read_sectors
+	bgeu s1, s4, read_kernel_sectors
+	mv s4, s1
+read_kernel_sectors:
+	mv a0, s0
+	mv a1, s4
+	mv a2, s2
+	li a7, BIOS_SDREAD
 	jal bios_func_entry
+	bnez a0, stop
+
+	sub s1, s1, s4
+	add s2, s2, s4
+	slli t0, s4, 9       // 每个扇区占 512 字节
+	add s0, s0, t0
+	bnez s1, read_kernel_batch
 	//--------------------------------------------------------------------
 	// TODO: [p1-task4] load task-related arguments and pass them to kernel
 	// 首扇区元数据：
