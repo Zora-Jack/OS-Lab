@@ -1,10 +1,14 @@
 #include <os/mm.h>
 #include <os/smp.h>
 #include <assert.h>
+#include <printk.h>
 #include <os/string.h>
 #include <os/list.h>
 #include <os/task.h>
 #include <os/kernel.h>
+#include <os/sched.h>
+#define SHM_BASE 0x100000000UL
+#define SHM_PAGE_COUNT 512
 #define MAX_RESIDENT_PAGES 128
 #define SWAP_SLOT_COUNT 128
 #define SECTORS_PER_PAGE (PAGE_SIZE/SECTOR_SIZE)
@@ -17,6 +21,16 @@ typedef struct resident_page
     uintptr_t va;//用户虚拟地址
     uintptr_t page_kva;//内核访问kva
 }resident_page_t;
+
+typedef struct sh_page
+{
+    int key;
+    int map_count;
+    uintptr_t page_kva;
+}sh_page_t;
+
+sh_page_t sh_page[MAX_RESIDENT_PAGES];
+
 static resident_page_t resident_page[MAX_RESIDENT_PAGES];
 static LIST_HEAD(resident_fifo);
 static uint32_t swap_start_sector;
@@ -120,6 +134,18 @@ void *kmalloc(size_t size)
     // TODO [P4-task1] (design you 'kmalloc' here if you need):
 }
 
+//下面dt函数中一样的寻找
+sh_page_t *find_shared_page(uintptr_t page_kva){
+    for (int i = 0; i < MAX_RESIDENT_PAGES; i++) {
+        sh_page_t *page = &sh_page[i];
+        if (page->page_kva != page_kva) {
+            continue;
+        }
+        return page;
+    }
+    return NULL;
+}
+
 void free_user_pgdir(uintptr_t pgdir){
     if (pgdir==0||pgdir==pa2kva(PGDIR_PA)){
         return;
@@ -149,8 +175,24 @@ void free_user_pgdir(uintptr_t pgdir){
                     }
                     continue;
                 }
+                uintptr_t page_kva = pa2kva(get_pa(entry));
+                sh_page_t *pages= find_shared_page(page_kva);
+                if (pages==NULL){
+                    freeUserPage(pa2kva(get_pa(entry)));
+                }
+                else if(pages->map_count>1){
+                    pages->map_count--;
+                }
+                else if (pages->map_count==1){
+                    pages->map_count--;
+                    freeUserPage(pages->page_kva);
+                    memset(pages,0,sizeof(sh_page_t));
+                }
+                else{
+                    printk("free_user_pgdir: key %d, page 0x%lx has invalid map count %d; skipping release\n",
+                           pages->key, pages->page_kva, pages->map_count);
+                }
 
-                freeUserPage(pa2kva(get_pa(entry)));
             }
 
             freeKernelPage((uintptr_t)last);
@@ -173,8 +215,11 @@ void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir)
     }
 }
 
-static PTE *get_or_alloc_next_table(PTE *entry){
+static PTE *get_next_table(PTE *entry, bool create){
     if (!get_attribute(*entry,_PAGE_PRESENT)){
+        if (!create) {
+            return NULL;
+        }
         uintptr_t table_kva = allocKernelPage(1);
         if (table_kva==0){
             return NULL;
@@ -191,7 +236,7 @@ static PTE *get_or_alloc_next_table(PTE *entry){
     return (PTE *)pa2kva(get_pa(*entry));
 }
 
-static PTE *get_or_create_leaf_slot(uintptr_t va,uintptr_t pgdir){
+static PTE *walk_leaf_slot(uintptr_t va, uintptr_t pgdir, bool create){
     if (va>=(1ULL<<38)){
         return 0;
     }
@@ -202,17 +247,21 @@ static PTE *get_or_create_leaf_slot(uintptr_t va,uintptr_t pgdir){
     uintptr_t vpn0 = (va >> 12) & mask;
     
     PTE *root = (PTE*)pgdir;
-    PTE *middle = get_or_alloc_next_table(&root[vpn2]);
+    PTE *middle = get_next_table(&root[vpn2], create);
     if (middle==NULL){
         return 0;
     }
 
-    PTE *last = get_or_alloc_next_table(&middle[vpn1]);
+    PTE *last = get_next_table(&middle[vpn1], create);
     if (last==NULL){
         return 0;
     }
 
     return &last[vpn0];
+}
+
+static PTE *get_or_create_leaf_slot(uintptr_t va, uintptr_t pgdir){
+    return walk_leaf_slot(va, pgdir, true);
 }
 
 static void map_zeroed_user_page(PTE *leaf,uintptr_t page_kva){
@@ -382,12 +431,106 @@ uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir){
 
 uintptr_t shm_page_get(int key)
 {
-    // TODO [P4-task4] shm_page_get:
+    sh_page_t *page;
+    uintptr_t va = SHM_BASE;
+    PTE *leaf;
+
+    for (int i = 0; i < MAX_RESIDENT_PAGES; i++) {
+        if (sh_page[i].page_kva != 0 && sh_page[i].key == key) {
+            page = &sh_page[i];
+            goto find_va;
+        }
+    }
+    for (int i = 0; i < MAX_RESIDENT_PAGES; i++) {
+        if (sh_page[i].page_kva == 0) {
+            page = &sh_page[i];
+            goto find_va;
+        }
+    }
+    printk("shm_page_get: key %d: shared page table is full\n", key);
+    return 0;
+
+find_va:
+    for (int i = 0; i < SHM_PAGE_COUNT; i++) {
+        leaf = get_or_create_leaf_slot(va, current_thread->process->pgdir);
+        if (leaf == NULL) {
+            printk("shm_page_get: key %d: cannot access leaf PTE for VA 0x%lx\n",
+                   key, va);
+            return 0;
+        }
+        if (*leaf == 0) {
+            break;
+        }
+        va += PAGE_SIZE;
+    }
+    if (*leaf != 0) {
+        printk("shm_page_get: key %d: no free VA in shared page window\n", key);
+        return 0;
+    }
+
+    if (page->page_kva == 0) {
+        uintptr_t page_kva = allocUserPage(1);
+        if (page_kva == 0) {
+            printk("shm_page_get: key %d: cannot allocate shared page\n", key);
+            return 0;
+        }
+        memset((void *)page_kva, 0, PAGE_SIZE);
+        page->key = key;
+        page->page_kva = page_kva;
+        page->map_count = 0;
+    }
+
+    PTE entry = _PAGE_PRESENT | _PAGE_USER | _PAGE_READ | _PAGE_WRITE |
+                _PAGE_ACCESSED | _PAGE_DIRTY;
+    set_pfn(&entry, kva2pa(page->page_kva) >> NORMAL_PAGE_SHIFT);
+    *leaf = entry;
+    page->map_count++;
+    return va;
 }
 
 void shm_page_dt(uintptr_t addr)
 {
-    // TODO [P4-task4] shm_page_dt:
+    if (addr < SHM_BASE || addr >= SHM_BASE + SHM_PAGE_COUNT * PAGE_SIZE) {
+        printk("shm_page_dt: VA 0x%lx outside shared window\n", addr);
+        return;
+    }
+    if (addr % PAGE_SIZE != 0) {
+        printk("shm_page_dt: VA 0x%lx is not page-aligned\n", addr);
+        return;
+    }
+
+    pcb_t *process = current_thread->process;
+    PTE *leaf = walk_leaf_slot(addr, process->pgdir, false);
+    if (leaf == NULL || !get_attribute(*leaf, _PAGE_PRESENT)) {
+        printk("shm_page_dt: no present mapping at VA 0x%lx\n", addr);
+        return;
+    }
+    if (!get_attribute(*leaf, _PAGE_USER) || !get_attribute(*leaf, _PAGE_READ)) {
+        printk("shm_page_dt: VA 0x%lx is not a readable user page\n", addr);
+        return;
+    }
+
+    uintptr_t page_kva = pa2kva(get_pa(*leaf));
+    for (int i = 0; i < MAX_RESIDENT_PAGES; i++) {
+        sh_page_t *page = &sh_page[i];
+        if (page->page_kva != page_kva) {
+            continue;
+        }
+        if (page->map_count <= 0) {
+            printk("shm_page_dt: key %d has invalid map count %d\n",
+                   page->key, page->map_count);
+            return;
+        }
+        *leaf = 0;
+        local_flush_tlb_page(addr);
+        flush_remote_tlbs(other_cpus_in_process(process));
+        if (--page->map_count == 0) {
+            freeUserPage(page_kva);
+            memset(page, 0, sizeof(*page));
+        }
+        return;
+    }
+    printk("shm_page_dt: VA 0x%lx is not a shared page\n", addr);
 }
 
 static ptr_t userMemCurr = FREEMEM_USER;

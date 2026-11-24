@@ -157,8 +157,8 @@ static tcb_t *thread_from_process_node(list_node_t *node)
 }
 
 // Switching away already flushes that hart's TLB. Only siblings still running
-// in this address space can retain the old stack translation.
-static unsigned long other_cpus_in_process(pcb_t *process)
+// in this address space can retain the old translation.
+unsigned long other_cpus_in_process(pcb_t *process)
 {
     unsigned long mask = 0;
     for (list_node_t *node = process->threads.next; node != &process->threads;

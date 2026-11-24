@@ -155,6 +155,7 @@ extern const ptr_t pid0_stack;
 extern void ret_from_exception(void);
 
 extern void switch_to(tcb_t *prev, tcb_t *next);
+unsigned long other_cpus_in_process(pcb_t *process);
 void do_scheduler(void);
 void do_sleep(uint32_t);
 
