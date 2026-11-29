@@ -1,3 +1,25 @@
+# Project 5 网络设备驱动
+
+`Project5` 从 P4 的双核虚拟内存版本（`6b5b8b1`）起步，在 `a964f9a` 合入课程 P5 startcode（`9c2386a`）。合并后已从空构建目录生成镜像，并在双核 QEMU 中启动到 shell。网络收发和 P5 开发板运行仍待验证。
+
+## 构建与启动
+
+在仓库根目录执行 `make run-smp`，到 U-Boot 的 `=>` 提示符输入 `loadbootm`。看到 `root@UCAS_OS` 即可使用 shell。默认镜像包含 shell 和 P5 的 `fly`、`send`、`recv`、`recv2`。[测试程序](test/test_project5)
+
+需要挂载 E1000 时使用 `make run-net`，需要连接 GDB 时使用 `make debug-net`。两个目标都会构建 QEMU 镜像，并使用课程 QEMU 的 TAP 脚本和 `tap0` 接口。[构建配置](Makefile)
+
+## 开发入口
+
+| 路径 | 合并时的状态 |
+|---|---|
+| [设备映射](kernel/mm/ioremap.c) · [主核初始化](init/main.c) | 主核读取设备树中的网卡与 PLIC 地址。`ioremap()` 目前返回 `NULL`，成功映射网卡后才会调用 `e1000_init()`。 |
+| [E1000 驱动](drivers/e1000.c) · [网络系统调用](kernel/net/net.c) · [用户库](tiny_libc/syscall.c) | 收发描述符和数据收发路径仍有 TODO。用户态的 `sys_net_send()` 和 `sys_net_recv()` 当前直接返回 0。 |
+| [调度器](kernel/sched/sched.c) · [外部中断入口](kernel/irq/irq.c) · [PLIC 驱动](drivers/plic.c) | 收发等待队列的唤醒和外部中断处理仍待接入，主核中的 PLIC 初始化调用也尚未启用。 |
+
+合并时保留了课程网络系统调用号 `NET_SEND=63`、`NET_RECV=64`，P4 的 `THREAD_JOIN` 调整为 `65`。复用调用线程等待的 P4 用户程序时，需要用本分支的用户库重新编译。为容纳 `recv2` 的可加载段，镜像工具和内核加载器的单应用内存上限均从 64 KiB 调为 256 KiB。
+
+---
+
 # Project 4 虚拟内存开发记录
 
 **Task 1–5 的主测试用例均已通过双核 QEMU 和开发板验证。** 五项板测覆盖分页启动与用户进程、按需分页与内核锁、页面换出与换入、多线程邮箱和跨进程共享页。bootblock 改为分批读取内核后，已再次通过开发板启动测试。
