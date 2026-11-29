@@ -1,3 +1,29 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * *
+ *            Copyright (C) 2018 Institute of Computing Technology, CAS
+ *               Author : Han Shukai (email : hanshukai@ict.ac.cn)
+ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * *
+ *         The kernel's entry, where most of the initialization work is done.
+ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * *
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this
+ * software and associated documentation files (the "Software"), to deal in the Software
+ * without restriction, including without limitation the rights to use, copy, modify,
+ * merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+ * persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ *
+ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * */
+
 #include <common.h>
 #include <asm.h>
 #include <asm/unistd.h>
@@ -11,6 +37,8 @@
 #include <os/mm.h>
 #include <os/time.h>
 #include <os/smp.h>
+#include <os/ioremap.h>
+#include <e1000.h>
 #include <sys/syscall.h>
 #include <screen.h>
 #include <printk.h>
@@ -191,17 +219,6 @@ static void init_syscall(void)
 }
 /************************************************************/
 
-/*
- * Once a CPU core calls this function,
- * it will stop executing!
- */
-static void kernel_brake(void)
-{
-    disable_interrupt();
-    while (1)
-        __asm__ volatile("wfi");
-}
-
 int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     unsigned long boot_app_base,unsigned long hartid)
 {
@@ -228,6 +245,13 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         // Read CPU frequency (｡•ᴗ-)_
         time_base = bios_read_fdt(TIMEBASE);
 
+        uintptr_t eth_pa = bios_read_fdt(ETHERNET_ADDR);
+        uintptr_t plic_pa = bios_read_fdt(PLIC_ADDR);
+        uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
+        uintptr_t plic_addr = plic_pa ? (uintptr_t)ioremap(plic_pa, 0x4000 * NORMAL_PAGE_SIZE) : 0;
+        e1000 = eth_pa ? ioremap(eth_pa, 8 * NORMAL_PAGE_SIZE) : NULL;
+        printk("> [INIT] E1000 PA %lx, PLIC VA %lx, IRQs %u.\n", eth_pa, plic_addr, nr_irqs);
+
         // Init lock mechanism o(´^｀)o
         init_locks();
         printk("> [INIT] Lock mechanism initialization succeeded.\n");
@@ -235,6 +259,10 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         // Init interrupt (^_^)
         init_exception();
         printk("> [INIT] Interrupt processing initialization succeeded.\n");
+
+        // TODO: [p5-task4] plic_init(plic_addr, nr_irqs);
+        if (e1000)
+            e1000_init();
 
         // Init system call table (0_0)
         init_syscall();

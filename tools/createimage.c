@@ -19,7 +19,7 @@
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
 #define APP_BASE_LOC (APP_INFO_LOC-4)
-#define TASK_SIZE 0x10000ULL
+#define TASK_SIZE 0x40000ULL
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
