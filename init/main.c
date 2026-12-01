@@ -218,6 +218,7 @@ static void init_syscall(void)
     syscall[SYSCALL_SHM_GET] = (long(*)())shm_page_get;
     syscall[SYSCALL_SHM_DT] = (long(*)())shm_page_dt;
     syscall[SYSCALL_NET_SEND] = (long(*)())do_net_send;
+    syscall[SYSCALL_NET_RECV] = (long(*)())do_net_recv;
 }
 /************************************************************/
 

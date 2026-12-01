@@ -23,9 +23,25 @@ int do_net_send(void *txpacket, int length)
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
 {
     // TODO: [p5-task2] Receive one network packet via e1000 device
+    if (e1000 == NULL||rxbuffer==NULL||pkt_lens==NULL||pkt_num<=0){
+        return 0;
+    }
+    uint8_t *bytes=rxbuffer;
+    int total=0;
+    int received = 0;
+
+    while (received<pkt_num){
+        int length=e1000_poll(bytes+total);
+        if (length==0){
+            continue;
+        }
+        pkt_lens[received]=length;
+        total+=length;
+        received++;
+    }
     // TODO: [p5-task3] Call do_block when there is no packet on the way
 
-    return 0;  // Bytes it has received
+    return total;  // Bytes it has received
 }
 
 void net_handle_irq(void)

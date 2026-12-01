@@ -86,15 +86,38 @@ static void e1000_configure_tx(void)
 static void e1000_configure_rx(void)
 {
     /* TODO: [p5-task2] Set e1000 MAC Address to RAR[0] */
+    uint32_t ral = (uint32_t)enetaddr[0]
+                    |((uint32_t)enetaddr[1]<<8)
+                    |((uint32_t)enetaddr[2]<<16)
+                    |((uint32_t)enetaddr[3]<<24);
+
+    uint32_t rah = (uint32_t)enetaddr[4]
+                    |((uint32_t)enetaddr[5]<<8)
+                    |E1000_RAH_AV;
+
+    e1000_write_reg_array(e1000,E1000_RA,0,ral);
+    e1000_write_reg_array(e1000,E1000_RA,1,rah);
 
     /* TODO: [p5-task2] Initialize rx descriptors */
+    memset(rx_desc_array,0,sizeof(rx_desc_array));
+    
+    for (int i=0;i<RXDESCS;i++){
+        rx_desc_array[i].addr = kva2pa((uintptr_t)&rx_pkt_buffer[i][0]);
+    }
+    local_flush_dcache();
 
     /* TODO: [p5-task2] Set up the Rx descriptor base address and length */
-
+    uintptr_t ring_pa = kva2pa((uintptr_t)&rx_desc_array[0]);
+    e1000_write_reg(e1000,E1000_RDBAL,(uint32_t)ring_pa);
+    e1000_write_reg(e1000,E1000_RDBAH,(uint32_t)(ring_pa>>32));
+    e1000_write_reg(e1000,E1000_RDLEN,sizeof(rx_desc_array));
     /* TODO: [p5-task2] Set up the HW Rx Head and Tail descriptor pointers */
-
+	/* Clear the receive ring */
+    e1000_write_reg(e1000, E1000_RDH, 0);
+    e1000_write_reg(e1000, E1000_RDT, RXDESCS-1);
     /* TODO: [p5-task2] Program the Receive Control Register */
-
+    uint32_t rctl = E1000_RCTL_EN | E1000_RCTL_BAM | E1000_RCTL_SZ_2048;
+    e1000_write_reg(e1000,E1000_RCTL,rctl);
     /* TODO: [p5-task4] Enable RXDMT0 Interrupt */
 }
 
@@ -151,7 +174,42 @@ int e1000_transmit(void *txpacket, int length)
  **/
 int e1000_poll(void *rxbuffer)
 {
-    /* TODO: [p5-task2] Receive one packet and put it into rxbuffer */
+    if (rxbuffer == NULL)
+        return 0;
 
-    return 0;
+    uint32_t tail = e1000_read_reg(e1000, E1000_RDT);
+    int copied = 0;
+    bool first = true;
+    bool end_of_packet;
+    const uint8_t frame_errors = E1000_RXD_ERR_CE | E1000_RXD_ERR_SE |
+                                 E1000_RXD_ERR_SEQ | E1000_RXD_ERR_CXE |
+                                 E1000_RXD_ERR_RXE;
+
+    do {
+        uint32_t index = (tail + 1) % RXDESCS;
+        struct e1000_rx_desc *desc = &rx_desc_array[index];
+        do {
+            local_flush_dcache();
+        } while ((desc->status & E1000_RXD_STAT_DD) == 0);
+
+        local_flush_dcache();
+        end_of_packet = (desc->status & E1000_RXD_STAT_EOP) != 0;
+        uint16_t length = desc->length;
+        // Deliver single-descriptor frames; drain all parts of a split frame.
+        if (first && end_of_packet && length > 0 && length <= RX_PKT_SIZE &&
+            (desc->errors & frame_errors) == 0) {
+            memcpy(rxbuffer, (const uint8_t *)rx_pkt_buffer[index], length);
+            copied = length;
+        }
+
+        desc->length = 0;
+        desc->errors = 0;
+        desc->status = 0;
+        local_flush_dcache();
+        e1000_write_reg(e1000, E1000_RDT, index);
+        tail = index;
+        first = false;
+    } while (!end_of_packet);
+
+    return copied;
 }
