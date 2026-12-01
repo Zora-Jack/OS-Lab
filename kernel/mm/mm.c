@@ -1,4 +1,5 @@
 #include <os/mm.h>
+#include <os/ioremap.h>
 #include <os/smp.h>
 #include <assert.h>
 #include <printk.h>
@@ -236,11 +237,7 @@ static PTE *get_next_table(PTE *entry, bool create){
     return (PTE *)pa2kva(get_pa(*entry));
 }
 
-static PTE *walk_leaf_slot(uintptr_t va, uintptr_t pgdir, bool create){
-    if (va>=(1ULL<<38)){
-        return 0;
-    }
-
+static PTE *walk_page_tables(uintptr_t va, uintptr_t pgdir, bool create){
     const uintptr_t mask = NUM_PTE_ENTRY -1;
     uintptr_t vpn2 = (va >> 30) & mask;
     uintptr_t vpn1 = (va >> 21) & mask;
@@ -258,6 +255,13 @@ static PTE *walk_leaf_slot(uintptr_t va, uintptr_t pgdir, bool create){
     }
 
     return &last[vpn0];
+}
+
+static PTE *walk_leaf_slot(uintptr_t va, uintptr_t pgdir, bool create){
+    if (va >= (1ULL << 38)){
+        return NULL;
+    }
+    return walk_page_tables(va, pgdir, create);
 }
 
 static PTE *get_or_create_leaf_slot(uintptr_t va, uintptr_t pgdir){
@@ -601,4 +605,30 @@ uintptr_t alloc_new_user_page(uintptr_t va,uintptr_t pgdir){
     }
 
     return alloc_and_map_user_page(leaf);
+}
+
+bool map_io_page(uintptr_t va, uintptr_t device_pa)
+{
+    if (va < IO_ADDR_START || va - IO_ADDR_START >= IO_ADDR_SIZE ||
+        va != ROUNDDOWN(va, PAGE_SIZE) || device_pa != ROUNDDOWN(device_pa, PAGE_SIZE)){
+        return false;
+    }
+
+    PTE *leaf = walk_page_tables(va, pa2kva(PGDIR_PA), true);
+    if (leaf == NULL || *leaf != 0){
+        return false;
+    }
+
+    PTE entry = _PAGE_PRESENT | _PAGE_READ | _PAGE_WRITE | _PAGE_ACCESSED | _PAGE_DIRTY;
+    set_pfn(&entry, device_pa >> NORMAL_PAGE_SHIFT);
+    *leaf = entry;
+    return true;
+}
+
+// Roll back a leaf installed by map_io_page during kernel initialization.
+void unmap_io_page(uintptr_t va)
+{
+    PTE *leaf = walk_page_tables(va, pa2kva(PGDIR_PA), false);
+    if (leaf != NULL)
+        *leaf = 0;
 }

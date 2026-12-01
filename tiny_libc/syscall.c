@@ -306,7 +306,7 @@ void sys_shmpagedt(void *addr)
 int sys_net_send(void *txpacket, int length)
 {
     /* TODO: [p5-task1] call invoke_syscall to implement sys_net_send */
-    return 0;
+    return (int)invoke_syscall(SYSCALL_NET_SEND,(long)txpacket,length,0,0,0);
 }
 
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)

@@ -38,6 +38,7 @@
 #include <os/time.h>
 #include <os/smp.h>
 #include <os/ioremap.h>
+#include <os/net.h>
 #include <e1000.h>
 #include <sys/syscall.h>
 #include <screen.h>
@@ -216,6 +217,7 @@ static void init_syscall(void)
     syscall[SYSCALL_THREAD_EXIT] = (long(*)())do_thread_exit;
     syscall[SYSCALL_SHM_GET] = (long(*)())shm_page_get;
     syscall[SYSCALL_SHM_DT] = (long(*)())shm_page_dt;
+    syscall[SYSCALL_NET_SEND] = (long(*)())do_net_send;
 }
 /************************************************************/
 

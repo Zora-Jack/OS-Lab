@@ -58,6 +58,8 @@ extern ptr_t allocLargePage(int numPage);
 // TODO [P4-task1] */
 extern void* kmalloc(size_t size);
 extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
+void unmap_io_page(uintptr_t va);
+bool map_io_page(uintptr_t va, uintptr_t device_pa);
 extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
 extern uintptr_t alloc_page_on_fault(uintptr_t va,uintptr_t pgdir);
 void free_thread_stack_page(uintptr_t va, uintptr_t pgdir, unsigned long other_cpus);
