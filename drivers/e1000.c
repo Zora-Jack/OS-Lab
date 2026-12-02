@@ -11,6 +11,7 @@ volatile uint8_t *e1000;  // use virtual memory address
 // E1000 Tx & Rx Descriptors
 static struct e1000_tx_desc tx_desc_array[TXDESCS] __attribute__((aligned(16)));
 static struct e1000_rx_desc rx_desc_array[RXDESCS] __attribute__((aligned(16)));
+bool rx_discard_until_eop;
 
 // E1000 Tx & Rx packet buffer
 static char tx_pkt_buffer[TXDESCS][TX_PKT_SIZE];
@@ -100,6 +101,7 @@ static void e1000_configure_rx(void)
 
     /* TODO: [p5-task2] Initialize rx descriptors */
     memset(rx_desc_array,0,sizeof(rx_desc_array));
+    rx_discard_until_eop = 0;
     
     for (int i=0;i<RXDESCS;i++){
         rx_desc_array[i].addr = kva2pa((uintptr_t)&rx_pkt_buffer[i][0]);
@@ -119,6 +121,7 @@ static void e1000_configure_rx(void)
     uint32_t rctl = E1000_RCTL_EN | E1000_RCTL_BAM | E1000_RCTL_SZ_2048;
     e1000_write_reg(e1000,E1000_RCTL,rctl);
     /* TODO: [p5-task4] Enable RXDMT0 Interrupt */
+    e1000_write_reg(e1000,E1000_IMS,E1000_IMS_RXDMT0);
 }
 
 /**
@@ -172,44 +175,58 @@ int e1000_transmit(void *txpacket, int length)
  * @param rxbuffer - The address of buffer to store received packet
  * @return - Length of received packet
  **/
+
+bool e1000_rx_half_ready(void){
+    uint32_t tail = e1000_read_reg(e1000,E1000_RDT);
+    uint32_t index = (tail+1)%RXDESCS;
+
+    local_flush_dcache();
+    for (uint32_t i=0;i<RXDESCS/2;i++){
+        if ((rx_desc_array[index].status & E1000_RXD_STAT_DD)==0){
+            return false;
+        }
+        index = (index+1)%RXDESCS;
+    }
+    return true;
+}
 int e1000_poll(void *rxbuffer)
 {
     if (rxbuffer == NULL)
         return 0;
 
     uint32_t tail = e1000_read_reg(e1000, E1000_RDT);
-    int copied = 0;
-    bool first = true;
     bool end_of_packet;
     const uint8_t frame_errors = E1000_RXD_ERR_CE | E1000_RXD_ERR_SE |
                                  E1000_RXD_ERR_SEQ | E1000_RXD_ERR_CXE |
                                  E1000_RXD_ERR_RXE;
 
-    do {
+    local_flush_dcache();
+    
+    for(;;){
         uint32_t index = (tail + 1) % RXDESCS;
         struct e1000_rx_desc *desc = &rx_desc_array[index];
-        do {
-            local_flush_dcache();
-        } while ((desc->status & E1000_RXD_STAT_DD) == 0);
-
-        local_flush_dcache();
+        if ((desc->status & E1000_RXD_STAT_DD)==0){
+            return 0;
+        }
         end_of_packet = (desc->status & E1000_RXD_STAT_EOP) != 0;
         uint16_t length = desc->length;
+        bool deliver = end_of_packet && length > 0 && length <= RX_PKT_SIZE &&
+            (desc->errors & frame_errors) == 0 && !rx_discard_until_eop;
         // Deliver single-descriptor frames; drain all parts of a split frame.
-        if (first && end_of_packet && length > 0 && length <= RX_PKT_SIZE &&
-            (desc->errors & frame_errors) == 0) {
+        if (deliver) {
             memcpy(rxbuffer, (const uint8_t *)rx_pkt_buffer[index], length);
-            copied = length;
         }
-
+        rx_discard_until_eop = !end_of_packet;
         desc->length = 0;
         desc->errors = 0;
         desc->status = 0;
         local_flush_dcache();
         e1000_write_reg(e1000, E1000_RDT, index);
         tail = index;
-        first = false;
-    } while (!end_of_packet);
+        if (deliver){
+            return length;
+        }
+    }
 
-    return copied;
+
 }

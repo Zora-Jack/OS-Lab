@@ -4,6 +4,8 @@
 #include <os/string.h>
 #include <os/list.h>
 #include <os/smp.h>
+#include <e1000.h>
+#include <printk.h>
 
 static LIST_HEAD(send_block_queue);
 static LIST_HEAD(recv_block_queue);
@@ -31,13 +33,19 @@ int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
     int received = 0;
 
     while (received<pkt_num){
-        int length=e1000_poll(bytes+total);
-        if (length==0){
-            continue;
+        while(!e1000_rx_half_ready()){
+            do_block(&current_thread->sched_node,&recv_block_queue);
         }
-        pkt_lens[received]=length;
-        total+=length;
-        received++;
+        while (received<pkt_num){
+            int length=e1000_poll(bytes+total);
+            if (length==0){
+                break;
+            }
+            pkt_lens[received]=length;
+            total+=length;
+            received++;
+        }
+        
     }
     // TODO: [p5-task3] Call do_block when there is no packet on the way
 
@@ -47,4 +55,15 @@ int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
 void net_handle_irq(void)
 {
     // TODO: [p5-task4] Handle interrupts from network device
+    uint32_t cause = e1000_read_reg(e1000,E1000_ICR);
+
+    if (cause & E1000_ICR_RXDMT0){
+        printk("RXDMT0");
+        while(!list_empty(&recv_block_queue)){
+            do_unblock(recv_block_queue.next);
+        }
+    }
+    if (cause & E1000_ICR_TXQE){
+        printk("TXQE");
+    }
 }

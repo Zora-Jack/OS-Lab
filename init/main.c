@@ -46,6 +46,7 @@
 #include <assert.h>
 #include <type.h>
 #include <csr.h>
+#include <plic.h>
 
 extern void ret_from_exception();
 
@@ -264,6 +265,7 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
         // TODO: [p5-task4] plic_init(plic_addr, nr_irqs);
+        plic_init(plic_addr,nr_irqs);
         if (e1000)
             e1000_init();
 
@@ -317,11 +319,16 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
     lock_kernel();
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
     unlock_kernel();
+    
+    reg_t sie_mask = SIE_STIE;
+    if (hartid==0){
+        sie_mask |= SIE_SEIE;
+    }
 
     asm volatile(
         "csrw sie,%0"
         :
-        :"r"((reg_t)SIE_STIE)
+        :"r"((reg_t)sie_mask)
         :"memory"
     );
     enable_interrupt();

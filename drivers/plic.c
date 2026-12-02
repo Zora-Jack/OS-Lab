@@ -19,11 +19,14 @@
 #include <io.h>
 #include <csr.h>
 #include <os/irq.h>
+#include <os/net.h>
 #include <printk.h>
 
 #include <plic.h>
 
 static void *plic_regs;
+static struct plic_handler plic_handlers;
+
 
 static void plic_toggle(struct plic_handler *handler, int hwirq, int enable)
 {
