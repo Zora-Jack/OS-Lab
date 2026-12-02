@@ -18,8 +18,21 @@ int do_net_send(void *txpacket, int length)
     }
     // TODO: [p5-task3] Call do_block when e1000 transmit queue is full
     // TODO: [p5-task4] Enable TXQE interrupt if transmit queue is full
-
-    return e1000_transmit(txpacket,length);  // Bytes it has transmitted
+    for(;;){
+        int ret = e1000_transmit(txpacket,length);  // Bytes it has transmitted
+        if (ret != E1000_TX_BUSY){
+            return ret;
+        }
+        e1000_write_reg(e1000,E1000_IMS,E1000_IMS_TXQE);
+        ret = e1000_transmit(txpacket, length);
+        if (ret != E1000_TX_BUSY) {
+            if (list_empty(&send_block_queue)) {
+                e1000_write_reg(e1000, E1000_IMC, E1000_IMC_TXQE);
+            }
+            return ret;
+        }
+        do_block(&current_thread->sched_node, &send_block_queue);
+    }
 }
 
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
@@ -65,5 +78,9 @@ void net_handle_irq(void)
     }
     if (cause & E1000_ICR_TXQE){
         printk("TXQE");
+        e1000_write_reg(e1000,E1000_IMC,E1000_IMC_TXQE);
+        while(!list_empty(&send_block_queue)){
+            do_unblock(send_block_queue.next);
+        }
     }
 }

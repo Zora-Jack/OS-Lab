@@ -152,11 +152,17 @@ int e1000_transmit(void *txpacket, int length)
         return 0;
     }
     uint32_t tail = e1000_read_reg(e1000,E1000_TDT);
+    uint32_t next_tail = (tail+1)%TXDESCS;
+    uint32_t head = e1000_read_reg(e1000,E1000_TDH);
+    if (next_tail==head){
+        return E1000_TX_BUSY;
+    }
     struct e1000_tx_desc *desc = &tx_desc_array[tail];
 
-    do {
-        local_flush_dcache();
-    }while((desc->status & E1000_TXD_STAT_DD)!=1);
+    local_flush_dcache();
+    if((desc->status & E1000_TXD_STAT_DD)==0){
+        return E1000_TX_BUSY;
+    }
 
     memcpy((uint8_t *)tx_pkt_buffer[tail],txpacket,length);
     desc->length=(uint16_t)length;
@@ -164,7 +170,7 @@ int e1000_transmit(void *txpacket, int length)
     desc->status = 0;
 
     local_flush_dcache();
-    uint32_t next_tail = (tail+1)%TXDESCS;
+
     e1000_write_reg(e1000,E1000_TDT,next_tail);
 
     return length;

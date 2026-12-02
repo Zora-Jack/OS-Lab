@@ -436,6 +436,7 @@ struct e1000_tx_desc {
 extern volatile uint8_t *e1000;
 
 /* E1000 Function Definitions */
+#define E1000_TX_BUSY (-1)
 void e1000_init(void);
 int e1000_transmit(void *txpacket, int length);
 int e1000_poll(void *rxbuffer);
