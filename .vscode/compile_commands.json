@@ -1034,5 +1034,45 @@
       "-c",
       "/home/stu/OSLab-RISC-V/Project/Project1/tools/createimage.c"
     ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/kernel/net/net.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./arch/riscv/include",
+      "-Iinclude",
+      "-Idrivers",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/kernel/net/net.c"
+    ]
+  },
+  {
+    "directory": "/home/stu/OSLab-RISC-V/Project/Project1",
+    "file": "/home/stu/OSLab-RISC-V/Project/Project1/drivers/e1000.c",
+    "arguments": [
+      "/opt/riscv64-linux/bin/riscv64-unknown-linux-gnu-gcc",
+      "-O0",
+      "-std=gnu11",
+      "-fno-builtin",
+      "-nostdlib",
+      "-nostdinc",
+      "-Wall",
+      "-mcmodel=medany",
+      "-ggdb3",
+      "-I./arch/riscv/include",
+      "-Iinclude",
+      "-Idrivers",
+      "-c",
+      "/home/stu/OSLab-RISC-V/Project/Project1/drivers/e1000.c"
+    ]
   }
 ]

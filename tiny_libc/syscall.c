@@ -315,4 +315,10 @@ int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
 
     return (int)invoke_syscall(SYSCALL_NET_RECV,(long)rxbuffer,pkt_num,(long)pkt_lens,0,0);
 }
+int sys_net_recv_port(void *rxbuffer, int pkt_num, int *pkt_lens,int port)
+{
+    /* TODO: [p5-task2] call invoke_syscall to implement sys_net_recv */
+
+    return (int)invoke_syscall(SYSCALL_NET_RECV,(long)rxbuffer,pkt_num,(long)pkt_lens,port,0);
+}
 /************************************************************/

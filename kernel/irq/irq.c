@@ -82,7 +82,7 @@ void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause)
     if (hwirq==0){
         return;
     }
-    if (hwirq==PLIC_E1000_QEMU_IRQ){
+    if (hwirq==PLIC_E1000_QEMU_IRQ || hwirq==PLIC_E1000_PYNQ_IRQ){
         net_handle_irq();
     }
     plic_complete(hwirq);
