@@ -29,6 +29,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
+#ifdef RX_DIAG
+#include <rxdiag.h>
+#endif
 #include <string.h>
 #include <ctype.h>
 
@@ -50,7 +53,34 @@ static void handle_exec(int token_count, char *tokens[]);
 static void handle_kill(int token_count, char *tokens[]);
 static void handle_taskset(int token_count,char *tokens[]);
 
+#ifdef RX_DIAG
+static void handle_rx(int argc, char **argv)
+{
+    if (argc == 1)
+        sys_rx_diag(RX_SNAPSHOT);
+    else if (argc == 2 && !strcmp(argv[1], "log"))
+        sys_rx_diag(RX_LOG);
+    else if (argc == 2 && !strcmp(argv[1], "irq"))
+        sys_rx_diag(RX_INJECT_IRQ);
+    else if (argc == 2 && !strcmp(argv[1], "wake"))
+        sys_rx_diag(RX_WAKE);
+    else if (argc == 2 && !strcmp(argv[1], "drain"))
+        sys_rx_diag(RX_DRAIN);
+    else if (argc == 2 && !strcmp(argv[1], "bam"))
+        sys_rx_diag(RX_BAM_STATUS);
+    else if (argc == 3 && !strcmp(argv[1], "bam") && !strcmp(argv[2], "on"))
+        sys_rx_diag(RX_BAM_ON);
+    else if (argc == 3 && !strcmp(argv[1], "bam") && !strcmp(argv[2], "off"))
+        sys_rx_diag(RX_BAM_OFF);
+    else
+        printf("Usage: rx [log|irq|wake|drain|bam [on|off]]\n");
+}
+#endif
+
 static const command_t commands[] = {
+#ifdef RX_DIAG
+    {"rx", handle_rx},
+#endif
     {"ps",    handle_ps},
     {"clear", handle_clear},
     {"exec",  handle_exec},

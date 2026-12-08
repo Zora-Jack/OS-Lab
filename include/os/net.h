@@ -15,6 +15,10 @@ struct ethhdr {
     uint16_t ether_type;            // protocol format
 };
 
+#ifdef RX_DIAG
+long do_rx_diag(int command);
+#endif
+void net_show_stats(void);
 void net_handle_irq(void);
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens,int port);
 int do_net_send(void *txpacket, int length);

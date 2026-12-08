@@ -1,3 +1,4 @@
+#include <os/net.h>
 #include <common.h>
 #include <asm.h>
 #include <asm/unistd.h>
@@ -500,6 +501,7 @@ long do_set_sche_workload(int workload)
 }
 
 void do_process_show(void){
+    net_show_stats();
     printk("PID   STATUS   MASK   CPU\n");
     for (int i=0;i<MAX_PROCESSES;i++){
         

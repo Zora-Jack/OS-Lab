@@ -20,6 +20,9 @@ void sys_set_sche_workload(int workload);
 /************************************************************/
 /* TODO: [P3 task1] ps, getchar */
 void sys_ps(void);
+#ifdef RX_DIAG
+void sys_rx_diag(int command);
+#endif
 int  sys_getchar(void);
 void sys_clear(void);
 

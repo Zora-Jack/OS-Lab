@@ -48,6 +48,13 @@ extern int plic_init(uint64_t plic_regs_addr, uint32_t nr_irqs);
  * that source ID back to the same claim register.  This automatically enables
  * and disables the interrupt, so there's nothing else to do.
  */
+#ifdef RX_DIAG
+struct plic_rx_snapshot {
+    unsigned id, enabled, pending, priority, threshold;
+    unsigned claims, completes, zero, other;
+};
+void plic_rx_snapshot(struct plic_rx_snapshot *snapshot);
+#endif
 extern uint32_t plic_claim(void);
 extern void 	plic_complete(int hwirq);
 

@@ -12,13 +12,36 @@ volatile uint8_t *e1000;  // use virtual memory address
 static struct e1000_tx_desc tx_desc_array[TXDESCS] __attribute__((aligned(16)));
 static struct e1000_rx_desc rx_desc_array[RXDESCS] __attribute__((aligned(16)));
 bool rx_discard_until_eop;
+#ifdef RX_DIAG
+static unsigned rx_recycled, rx_invalid;
+
+/* Match the half-ready test's starting slot. total also counts DDs beyond
+ * the first hole. DMA can still advance during this non-consuming sample. */
+void e1000_rx_snapshot(struct rx_ring_snapshot *ring)
+{
+    ring->tail = e1000_read_reg(e1000, E1000_RDT);
+    ring->head = e1000_read_reg(e1000, E1000_RDH);
+    ring->recycled = rx_recycled;
+    ring->invalid = rx_invalid;
+    ring->ready = ring->total = 0;
+    local_flush_dcache();
+    for (unsigned i = 0; i < RXDESCS; ++i) {
+        unsigned slot = (ring->tail + 1 + i) % RXDESCS;
+        if (rx_desc_array[slot].status & E1000_RXD_STAT_DD) {
+            ++ring->total;
+            if (ring->ready == i)
+                ++ring->ready;
+        }
+    }
+}
+#endif
 
 // E1000 Tx & Rx packet buffer
 static char tx_pkt_buffer[TXDESCS][TX_PKT_SIZE];
 static char rx_pkt_buffer[RXDESCS][RX_PKT_SIZE];
 
 // Fixed Ethernet MAC Address of E1000
-static const uint8_t enetaddr[6] = {0x00, 0x0a, 0x35, 0x00, 0x1e, 0x53};
+const uint8_t enetaddr[6] = {0x00, 0x0a, 0x35, 0x00, 0x1e, 0x53};
 
 /**
  * e1000_reset - Reset Tx and Rx Units; mask and clear all interrupts.
@@ -176,18 +199,12 @@ int e1000_transmit(void *txpacket, int length)
     return length;
 }
 
-/**
- * e1000_poll - Receive packet through e1000 net device
- * @param rxbuffer - The address of buffer to store received packet
- * @return - Length of received packet
- **/
-
 bool e1000_rx_half_ready(void){
     uint32_t tail = e1000_read_reg(e1000,E1000_RDT);
     uint32_t index = (tail+1)%RXDESCS;
 
     local_flush_dcache();
-    for (uint32_t i=0;i<RXDESCS/2;i++){
+    for (uint32_t i=0;i<(RXDESCS - 1) / 2;i++){
         if ((rx_desc_array[index].status & E1000_RXD_STAT_DD)==0){
             return false;
         }
@@ -195,7 +212,10 @@ bool e1000_rx_half_ready(void){
     }
     return true;
 }
-int e1000_poll(void *rxbuffer)
+
+/* Inspect valid frames before copying. Recycle rejected descriptors too,
+ * and return zero only when no completed descriptor remains. */
+int e1000_poll(void *rxbuffer, bool (*accept)(const uint8_t *, int))
 {
     if (rxbuffer == NULL)
         return 0;
@@ -219,6 +239,13 @@ int e1000_poll(void *rxbuffer)
         bool deliver = end_of_packet && length > 0 && length <= RX_PKT_SIZE &&
             (desc->errors & frame_errors) == 0 && !rx_discard_until_eop;
         // Deliver single-descriptor frames; drain all parts of a split frame.
+#ifdef RX_DIAG
+        ++rx_recycled;
+        if (!deliver)
+            ++rx_invalid;
+#endif
+        if (deliver && accept)
+            deliver = accept((const uint8_t *)rx_pkt_buffer[index], length);
         if (deliver) {
             memcpy(rxbuffer, (const uint8_t *)rx_pkt_buffer[index], length);
         }

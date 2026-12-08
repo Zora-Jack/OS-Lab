@@ -434,12 +434,19 @@ struct e1000_tx_desc {
 
 /* E1000 Base Address Pointer */
 extern volatile uint8_t *e1000;
+extern const uint8_t enetaddr[6];
 
 /* E1000 Function Definitions */
 #define E1000_TX_BUSY (-1)
 void e1000_init(void);
 int e1000_transmit(void *txpacket, int length);
-int e1000_poll(void *rxbuffer);
+int e1000_poll(void *rxbuffer, bool (*accept)(const uint8_t *, int));
 bool e1000_rx_half_ready(void);
+#ifdef RX_DIAG
+struct rx_ring_snapshot {
+    unsigned head, tail, ready, total, recycled, invalid;
+};
+void e1000_rx_snapshot(struct rx_ring_snapshot *ring);
+#endif
 
 #endif  // !_E1000_HW_H_

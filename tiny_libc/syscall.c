@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include <kernel.h>
 #include <unistd.h>
+#ifdef RX_DIAG
+#include <rxdiag.h>
+#endif
 
 static const long IGNORE = 0L;
 
@@ -139,6 +142,13 @@ int  sys_waitpid(pid_t pid)
     return invoke_syscall(SYSCALL_WAITPID,(long)pid,0,0,0,0);
 }
 
+
+#ifdef RX_DIAG
+void sys_rx_diag(int command)
+{
+    invoke_syscall(SYSCALL_RX_DIAG, command, 0, 0, 0, 0);
+}
+#endif
 
 void sys_ps(void)
 {
