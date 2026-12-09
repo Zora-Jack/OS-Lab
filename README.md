@@ -6,7 +6,7 @@
 
 ## 构建与启动
 
-在仓库根目录执行 `make run-smp`，到 U-Boot 的 `=>` 提示符输入 `loadbootm`。看到 `root@UCAS_OS` 即可使用 shell。默认镜像包含 shell 和 P5 的 `fly`、`send`、`recv`、`recv2`。[测试程序](test/test_project5)
+在仓库根目录执行 `make run-smp`，到 U-Boot 的 `=>` 提示符输入 `loadbootm`。看到 `root@UCAS_OS` 即可使用 shell。默认镜像包含 shell 和 P5 的 `fly`、`send`、`recv`、`recv2`、`recvport`。[测试程序](test/test_project5)
 
 `make run-net` 挂载 E1000，`make debug-net` 同时启用 GDB。两个目标默认使用课程 QEMU 的 TAP 脚本和 `tap0` 接口。[构建配置](Makefile)
 
@@ -21,7 +21,7 @@
 
 主核从设备树取得 E1000 和 PLIC 地址并初始化设备。外部中断处理通过 PLIC claim 取得中断号，分发网卡中断后执行 completion。[设备映射](kernel/mm/ioremap.c) · [主核初始化](init/main.c) · [E1000 驱动](drivers/e1000.c) · [网络系统调用](kernel/net/net.c) · [外部中断入口](kernel/irq/irq.c) · [PLIC 驱动](drivers/plic.c)
 
-合并时保留了课程网络系统调用号 `NET_SEND=63`、`NET_RECV=64`，`THREAD_JOIN` 调整为 `65`。使用 `pthread_join` 的程序需要用本分支的用户库重新编译。为容纳 `recv2` 的可加载段，镜像工具和内核加载器的单应用内存上限均从 64 KiB 调为 256 KiB。
+合并时保留了课程网络系统调用号 `NET_SEND=63`、`NET_RECV=64`，`THREAD_JOIN` 调整为 `65`，广播开关使用 `NET_BAM=66`。使用 `pthread_join` 的程序需要用本分支的用户库重新编译。为容纳 `recv2` 的可加载段，镜像工具和内核加载器的单应用内存上限均从 64 KiB 调为 256 KiB。
 
 ## 双核 QEMU 网络测试
 
@@ -38,7 +38,7 @@ sudo ip link set dev tap0 up
 cd tools/pkt-rx-tx-master
 ```
 
-普通接收和双端口监听分开运行。`recv`、`recv2` 等待半环就绪后直接取硬件帧。运行 `exec recvport &` 时，内核在中断中按 TCP 目标端口分发到两个各 64 项的软件队列。两条路径都在复制前过滤本板 DHCP Discover。每次有效接收调用按端口参数选择模式。两种程序同时运行会互相切换接收路径，可能导致等待线程无法被唤醒。请分开测试，独立测试前可复位以清除残留帧。
+普通接收和双端口监听分开运行。`recv`、`recv2` 等待半环就绪后直接取硬件帧。运行 `exec recvport &` 时，内核在中断中按 TCP 目标端口分发到两个各 64 项的软件队列。复位默认接收广播，普通接收会交付 DHCP 等广播帧。用 Shell 的 `bam off` 关闭广播，`bam on` 恢复。每次有效接收调用按端口参数选择模式。两种程序同时运行会互相切换接收路径，可能导致等待线程无法被唤醒。请分开测试，独立测试前可复位以清除残留帧。
 
 启动 `pktRxTx` 时按名称选择 `tap0` 对应的编号。若启动 QEMU 时 `tap0` 报 `Device or resource busy`，可以在启动命令和 `ip link` 命令中换成空闲的 TAP 名称，并在工具里选择这个接口。每轮接收测试从空接收环开始，使用新启动的 QEMU 并只运行一个接收进程。
 
@@ -46,7 +46,7 @@ cd tools/pkt-rx-tx-master
 |---|---|---|
 | Task 1 发送 | 终端 B 运行 `sudo ./pktRxTx -m 3`。选好接口后，在终端 A 执行 `exec send`。 | QEMU 显示 `totally send package 4/4`，宿主机的接收计数增加 4 帧。 |
 | Task 2 跨环接收 | 终端 A 执行 `exec recv2 -n72 -l80 -c &`。终端 B 运行 `sudo ./pktRxTx -m 1`，选好接口后在工具提示符输入 `send 104`。 | 第一次接收完成，显示 `packet 71`，载荷含 `Requests: 71`。72 帧超过一圈的 64 项描述符。多发的帧给当前版本的半环唤醒留出余量。 |
-| Task 3 接收中断 | 终端 A 执行 `exec recv2 -n1 -l80 -c &`。终端 B 运行 `sudo ./pktRxTx -m 1`，选好接口后输入 `send 10`。回终端 A 执行 `ps`，再到终端 B 输入 `send 30`。 | 补发前，接收进程的首轮接收仍在等待，`ps` 的 `STATUS` 列为 `0`（`TASK_BLOCKED`）。补发后累计 40 帧，超过 32 帧半环阈值，原 `recv2` 在 `RXDMT0` 唤醒后开始显示 `iteration` 和收到的包。 |
+| Task 3 接收中断 | 终端 A 执行 `exec recv2 -n1 -l80 -c &`。终端 B 运行 `sudo ./pktRxTx -m 1`，选好接口后输入 `send 10`。回终端 A 执行 `ps`，再到终端 B 输入 `send 30`。 | 补发前，接收进程的首轮接收仍在等待，`ps` 的 `STATUS` 列为 `0`（`TASK_BLOCKED`）。补发后累计 40 帧，达到半环通知条件，原 `recv2` 在 `RXDMT0` 唤醒后开始显示 `iteration` 和收到的包。 |
 
 ### Task 3 发送环满测试记录
 

@@ -76,8 +76,6 @@ static void handle_page_fault(regs_context_t *regs, uint64_t stval,
 
 void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
-    // TODO: [p5-task4] external interrupt handler.
-    // Note: plic_claim and plic_complete will be helpful ...
     int hwirq = plic_claim();
     if (hwirq==0){
         return;

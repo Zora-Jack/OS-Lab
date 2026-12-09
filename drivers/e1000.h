@@ -440,13 +440,8 @@ extern const uint8_t enetaddr[6];
 #define E1000_TX_BUSY (-1)
 void e1000_init(void);
 int e1000_transmit(void *txpacket, int length);
-int e1000_poll(void *rxbuffer, bool (*accept)(const uint8_t *, int));
+int e1000_poll(void *rxbuffer);
 bool e1000_rx_half_ready(void);
-#ifdef RX_DIAG
-struct rx_ring_snapshot {
-    unsigned head, tail, ready, total, recycled, invalid;
-};
-void e1000_rx_snapshot(struct rx_ring_snapshot *ring);
-#endif
+int e1000_set_bam(int enable);
 
 #endif  // !_E1000_HW_H_

@@ -64,11 +64,7 @@ QEMU_NET_OPT    = -netdev tap,id=mytap,ifname=tap0,script=${DIR_QEMU}/etc/qemu-i
 
 DIR_ARCH        = ./arch/riscv
 DIR_BUILD       = ./build
-ifeq ($(RX_DIAG),1)
-override DIR_BUILD := ./build-rxdiag
-override TXQE_TEST := 1
-CFLAGS += -DRX_DIAG -DTXQE_TEST -Iinclude/uapi
-else ifeq ($(TXQE_TEST),1)
+ifeq ($(TXQE_TEST),1)
 override DIR_BUILD := ./build-txqe
 CFLAGS += -DTXQE_TEST
 endif

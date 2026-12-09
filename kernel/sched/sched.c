@@ -392,7 +392,6 @@ void do_scheduler(void)
     check_sleeping();
 
     /************************************************************/
-    // TODO: [p5-task3] Check send/recv queue to unblock PCBs
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
@@ -501,7 +500,9 @@ long do_set_sche_workload(int workload)
 }
 
 void do_process_show(void){
+#ifdef TXQE_TEST
     net_show_stats();
+#endif
     printk("PID   STATUS   MASK   CPU\n");
     for (int i=0;i<MAX_PROCESSES;i++){
         

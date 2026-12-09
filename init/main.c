@@ -39,9 +39,6 @@
 #include <os/smp.h>
 #include <os/ioremap.h>
 #include <os/net.h>
-#ifdef RX_DIAG
-#include <rxdiag.h>
-#endif
 #include <e1000.h>
 #include <sys/syscall.h>
 #include <screen.h>
@@ -223,9 +220,7 @@ static void init_syscall(void)
     syscall[SYSCALL_SHM_DT] = (long(*)())shm_page_dt;
     syscall[SYSCALL_NET_SEND] = (long(*)())do_net_send;
     syscall[SYSCALL_NET_RECV] = (long(*)())do_net_recv;
-#ifdef RX_DIAG
-    syscall[SYSCALL_RX_DIAG] = do_rx_diag;
-#endif
+    syscall[SYSCALL_NET_BAM] = do_net_bam;
 }
 /************************************************************/
 
@@ -270,7 +265,6 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         init_exception();
         printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
-        // TODO: [p5-task4] plic_init(plic_addr, nr_irqs);
         plic_init(plic_addr,nr_irqs);
         if (e1000)
             e1000_init();

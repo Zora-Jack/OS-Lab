@@ -2,9 +2,6 @@
 #include <stdint.h>
 #include <kernel.h>
 #include <unistd.h>
-#ifdef RX_DIAG
-#include <rxdiag.h>
-#endif
 
 static const long IGNORE = 0L;
 
@@ -143,12 +140,10 @@ int  sys_waitpid(pid_t pid)
 }
 
 
-#ifdef RX_DIAG
-void sys_rx_diag(int command)
+int sys_net_bam(int enable)
 {
-    invoke_syscall(SYSCALL_RX_DIAG, command, 0, 0, 0, 0);
+    return (int)invoke_syscall(SYSCALL_NET_BAM, enable, 0, 0, 0, 0);
 }
-#endif
 
 void sys_ps(void)
 {
@@ -315,19 +310,16 @@ void sys_shmpagedt(void *addr)
 
 int sys_net_send(void *txpacket, int length)
 {
-    /* TODO: [p5-task1] call invoke_syscall to implement sys_net_send */
     return (int)invoke_syscall(SYSCALL_NET_SEND,(long)txpacket,length,0,0,0);
 }
 
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
 {
-    /* TODO: [p5-task2] call invoke_syscall to implement sys_net_recv */
 
     return (int)invoke_syscall(SYSCALL_NET_RECV,(long)rxbuffer,pkt_num,(long)pkt_lens,0,0);
 }
 int sys_net_recv_port(void *rxbuffer, int pkt_num, int *pkt_lens,int port)
 {
-    /* TODO: [p5-task2] call invoke_syscall to implement sys_net_recv */
 
     return (int)invoke_syscall(SYSCALL_NET_RECV,(long)rxbuffer,pkt_num,(long)pkt_lens,port,0);
 }

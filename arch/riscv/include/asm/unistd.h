@@ -47,5 +47,6 @@
 #define SYSCALL_THREAD_JOIN 65
 #define SYSCALL_NET_SEND 63
 #define SYSCALL_NET_RECV 64
+#define SYSCALL_NET_BAM 66
 
 #endif

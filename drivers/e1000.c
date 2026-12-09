@@ -12,29 +12,6 @@ volatile uint8_t *e1000;  // use virtual memory address
 static struct e1000_tx_desc tx_desc_array[TXDESCS] __attribute__((aligned(16)));
 static struct e1000_rx_desc rx_desc_array[RXDESCS] __attribute__((aligned(16)));
 bool rx_discard_until_eop;
-#ifdef RX_DIAG
-static unsigned rx_recycled, rx_invalid;
-
-/* Match the half-ready test's starting slot. total also counts DDs beyond
- * the first hole. DMA can still advance during this non-consuming sample. */
-void e1000_rx_snapshot(struct rx_ring_snapshot *ring)
-{
-    ring->tail = e1000_read_reg(e1000, E1000_RDT);
-    ring->head = e1000_read_reg(e1000, E1000_RDH);
-    ring->recycled = rx_recycled;
-    ring->invalid = rx_invalid;
-    ring->ready = ring->total = 0;
-    local_flush_dcache();
-    for (unsigned i = 0; i < RXDESCS; ++i) {
-        unsigned slot = (ring->tail + 1 + i) % RXDESCS;
-        if (rx_desc_array[slot].status & E1000_RXD_STAT_DD) {
-            ++ring->total;
-            if (ring->ready == i)
-                ++ring->ready;
-        }
-    }
-}
-#endif
 
 // E1000 Tx & Rx packet buffer
 static char tx_pkt_buffer[TXDESCS][TX_PKT_SIZE];
@@ -78,7 +55,6 @@ static void e1000_reset(void)
  **/
 static void e1000_configure_tx(void)
 {
-    /* TODO: [p5-task1] Initialize tx descriptors */
     memset(tx_desc_array,0,sizeof(tx_desc_array));
     
     for (int i=0;i<TXDESCS;i++){
@@ -87,17 +63,14 @@ static void e1000_configure_tx(void)
     }
     local_flush_dcache();
 
-    /* TODO: [p5-task1] Set up the Tx descriptor base address and length */
     uintptr_t ring_pa = kva2pa((uintptr_t)&tx_desc_array[0]);
     e1000_write_reg(e1000,E1000_TDBAL,(uint32_t)ring_pa);
     e1000_write_reg(e1000,E1000_TDBAH,(uint32_t)(ring_pa>>32));
     e1000_write_reg(e1000,E1000_TDLEN,sizeof(tx_desc_array));
 
-	/* TODO: [p5-task1] Set up the HW Tx Head and Tail descriptor pointers */
     /* Clear the transmit ring */
     e1000_write_reg(e1000, E1000_TDH, 0);
     e1000_write_reg(e1000, E1000_TDT, 0);
-    /* TODO: [p5-task1] Program the Transmit Control Register */
     uint32_t tctl = E1000_TCTL_EN | E1000_TCTL_PSP
                     | (0x10u << 4)/*CT*/
                     | (0x40u << 12);/*COLD*/
@@ -109,7 +82,6 @@ static void e1000_configure_tx(void)
  **/
 static void e1000_configure_rx(void)
 {
-    /* TODO: [p5-task2] Set e1000 MAC Address to RAR[0] */
     uint32_t ral = (uint32_t)enetaddr[0]
                     |((uint32_t)enetaddr[1]<<8)
                     |((uint32_t)enetaddr[2]<<16)
@@ -122,7 +94,6 @@ static void e1000_configure_rx(void)
     e1000_write_reg_array(e1000,E1000_RA,0,ral);
     e1000_write_reg_array(e1000,E1000_RA,1,rah);
 
-    /* TODO: [p5-task2] Initialize rx descriptors */
     memset(rx_desc_array,0,sizeof(rx_desc_array));
     rx_discard_until_eop = 0;
     
@@ -131,19 +102,15 @@ static void e1000_configure_rx(void)
     }
     local_flush_dcache();
 
-    /* TODO: [p5-task2] Set up the Rx descriptor base address and length */
     uintptr_t ring_pa = kva2pa((uintptr_t)&rx_desc_array[0]);
     e1000_write_reg(e1000,E1000_RDBAL,(uint32_t)ring_pa);
     e1000_write_reg(e1000,E1000_RDBAH,(uint32_t)(ring_pa>>32));
     e1000_write_reg(e1000,E1000_RDLEN,sizeof(rx_desc_array));
-    /* TODO: [p5-task2] Set up the HW Rx Head and Tail descriptor pointers */
 	/* Clear the receive ring */
     e1000_write_reg(e1000, E1000_RDH, 0);
     e1000_write_reg(e1000, E1000_RDT, RXDESCS-1);
-    /* TODO: [p5-task2] Program the Receive Control Register */
     uint32_t rctl = E1000_RCTL_EN | E1000_RCTL_BAM | E1000_RCTL_SZ_2048;
     e1000_write_reg(e1000,E1000_RCTL,rctl);
-    /* TODO: [p5-task4] Enable RXDMT0 Interrupt */
     e1000_write_reg(e1000,E1000_IMS,E1000_IMS_RXDMT0);
 }
 
@@ -170,7 +137,6 @@ void e1000_init(void)
  **/
 int e1000_transmit(void *txpacket, int length)
 {
-    /* TODO: [p5-task1] Transmit one packet from txpacket */
     if (txpacket==NULL || length<=0 || length > TX_PKT_SIZE){
         return 0;
     }
@@ -204,6 +170,7 @@ bool e1000_rx_half_ready(void){
     uint32_t index = (tail+1)%RXDESCS;
 
     local_flush_dcache();
+    /* One reserved slot: the board raises RXDMT0 at 31 completed entries. */
     for (uint32_t i=0;i<(RXDESCS - 1) / 2;i++){
         if ((rx_desc_array[index].status & E1000_RXD_STAT_DD)==0){
             return false;
@@ -213,9 +180,20 @@ bool e1000_rx_half_ready(void){
     return true;
 }
 
-/* Inspect valid frames before copying. Recycle rejected descriptors too,
- * and return zero only when no completed descriptor remains. */
-int e1000_poll(void *rxbuffer, bool (*accept)(const uint8_t *, int))
+/* Preserve the ring and all other RCTL bits when changing broadcast reception. */
+int e1000_set_bam(int enable)
+{
+    if (!e1000 || (enable != 0 && enable != 1))
+        return -1;
+    uint32_t old = e1000_read_reg(e1000, E1000_RCTL);
+    uint32_t ctl = enable ? old | E1000_RCTL_BAM : old & ~E1000_RCTL_BAM;
+    if (old != ctl)
+        e1000_write_reg(e1000, E1000_RCTL, ctl);
+    return e1000_read_reg(e1000, E1000_RCTL) == ctl ? 0 : -1;
+}
+
+/* Skip invalid frames and return zero when no completed descriptor remains. */
+int e1000_poll(void *rxbuffer)
 {
     if (rxbuffer == NULL)
         return 0;
@@ -239,13 +217,6 @@ int e1000_poll(void *rxbuffer, bool (*accept)(const uint8_t *, int))
         bool deliver = end_of_packet && length > 0 && length <= RX_PKT_SIZE &&
             (desc->errors & frame_errors) == 0 && !rx_discard_until_eop;
         // Deliver single-descriptor frames; drain all parts of a split frame.
-#ifdef RX_DIAG
-        ++rx_recycled;
-        if (!deliver)
-            ++rx_invalid;
-#endif
-        if (deliver && accept)
-            deliver = accept((const uint8_t *)rx_pkt_buffer[index], length);
         if (deliver) {
             memcpy(rxbuffer, (const uint8_t *)rx_pkt_buffer[index], length);
         }

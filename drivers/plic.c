@@ -27,27 +27,6 @@
 static void *plic_regs;
 static struct plic_handler plic_handlers;
 
-#ifdef RX_DIAG
-/* Only read the bitmap, never the side-effecting claim register, for ps. */
-#define PENDING_BASE 0x1000
-static unsigned net_irq, net_claims, net_completes, empty_claims, other_claims;
-
-void plic_rx_snapshot(struct plic_rx_snapshot *snapshot)
-{
-    unsigned offset = (net_irq / 32) * sizeof(uint32_t);
-    unsigned bit = 1U << (net_irq % 32);
-    unsigned pending = readl(plic_regs + PENDING_BASE + offset);
-    unsigned enable = readl(plic_handlers.enable_base + offset);
-    unsigned priority = readl(plic_regs + PRIORITY_BASE + net_irq * PRIORITY_PER_ID);
-    unsigned threshold = readl(plic_handlers.hart_base + CONTEXT_THRESHOLD);
-    *snapshot = (struct plic_rx_snapshot) {
-        .id = net_irq, .enabled = !!(enable & bit), .pending = !!(pending & bit),
-        .priority = priority, .threshold = threshold, .claims = net_claims,
-        .completes = net_completes, .zero = empty_claims, .other = other_claims,
-    };
-}
-#endif
-
 
 static void plic_toggle(struct plic_handler *handler, int hwirq, int enable)
 {
@@ -62,9 +41,6 @@ static void plic_toggle(struct plic_handler *handler, int hwirq, int enable)
 
 static void plic_irq_unmask(int hwirq)
 {
-#ifdef RX_DIAG
-    net_irq = hwirq;
-#endif
 	int enable = 1;
 	writel(enable, plic_regs + PRIORITY_BASE + hwirq * PRIORITY_PER_ID);
     struct plic_handler *handler = &plic_handlers;
@@ -83,27 +59,14 @@ uint32_t plic_claim(void)
 	struct plic_handler *handler = &plic_handlers;
 	void *claim = handler->hart_base + CONTEXT_CLAIM;
 
-    uint32_t id = readl(claim);
-#ifdef RX_DIAG
-    if (id == net_irq)
-        ++net_claims;
-    else if (id == 0)
-        ++empty_claims;
-    else
-        ++other_claims;
-#endif
-    return id;
+	return readl(claim);
 }
 
 void plic_complete(int hwirq)
 {
 	struct plic_handler *handler = &plic_handlers;
 
-    writel(hwirq, handler->hart_base + CONTEXT_CLAIM);
-#ifdef RX_DIAG
-    if ((unsigned)hwirq == net_irq)
-        ++net_completes;
-#endif
+	writel(hwirq, handler->hart_base + CONTEXT_CLAIM);
 }
 
 int plic_init(uint64_t plic_regs_addr, uint32_t nr_irqs)
