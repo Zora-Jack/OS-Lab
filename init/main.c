@@ -39,6 +39,7 @@
 #include <os/smp.h>
 #include <os/ioremap.h>
 #include <os/net.h>
+#include <os/fs.h>
 #include <e1000.h>
 #include <sys/syscall.h>
 #include <screen.h>
@@ -174,7 +175,7 @@ static void init_syscall(void)
     }
     syscall[SYSCALL_YIELD] = (long(*)())do_scheduler;
     syscall[SYSCALL_SLEEP] = (long(*)())do_sleep;
-    syscall[SYSCALL_WRITE] = (long(*)())screen_write;
+    syscall[SYSCALL_SCREEN_WRITE] = (long(*)())screen_write;
     syscall[SYSCALL_CURSOR] = (long(*)())screen_move_cursor;
     syscall[SYSCALL_REFLUSH] = (long(*)())screen_reflush;
     syscall[SYSCALL_GET_TIMEBASE] = (long(*)())get_time_base;
@@ -220,7 +221,24 @@ static void init_syscall(void)
     syscall[SYSCALL_SHM_DT] = (long(*)())shm_page_dt;
     syscall[SYSCALL_NET_SEND] = (long(*)())do_net_send;
     syscall[SYSCALL_NET_RECV] = (long(*)())do_net_recv;
-    syscall[SYSCALL_NET_BAM] = do_net_bam;
+    syscall[SYSCALL_NET_BAM] = (long(*)())do_net_bam;
+
+    /* Project 6: File System */
+    syscall[SYSCALL_FS_MKFS]   = (long(*)())do_mkfs;
+    syscall[SYSCALL_FS_STATFS] = (long(*)())do_statfs;
+    syscall[SYSCALL_FS_CD]     = (long(*)())do_cd;
+    syscall[SYSCALL_FS_MKDIR]  = (long(*)())do_mkdir;
+    syscall[SYSCALL_FS_RMDIR]  = (long(*)())do_rmdir;
+    syscall[SYSCALL_FS_LS]     = (long(*)())do_ls;
+    syscall[SYSCALL_FS_TOUCH]  = (long(*)())do_touch;
+    syscall[SYSCALL_FS_CAT]    = (long(*)())do_cat;
+    syscall[SYSCALL_FS_OPEN]   = (long(*)())do_fopen;
+    syscall[SYSCALL_FS_READ]   = (long(*)())do_fread;
+    syscall[SYSCALL_FS_WRITE]  = (long(*)())do_fwrite;
+    syscall[SYSCALL_FS_CLOSE]  = (long(*)())do_fclose;
+    syscall[SYSCALL_FS_LN]     = (long(*)())do_ln;
+    syscall[SYSCALL_FS_RM]     = (long(*)())do_rm;
+    syscall[SYSCALL_FS_LSEEK]  = (long(*)())do_lseek;
 }
 /************************************************************/
 
@@ -266,8 +284,16 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
         plic_init(plic_addr,nr_irqs);
-        if (e1000)
-            e1000_init();
+        if (e1000){
+            uint32_t ret = e1000_read_reg(e1000,E1000_ICR);
+            if (ret==0xffffffffu){
+                e1000=NULL;
+            }
+            else{
+                e1000_init();
+            }
+        }
+        
 
         // Init system call table (0_0)
         init_syscall();
@@ -291,6 +317,8 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         }
         PTE *root = (PTE*)pa2kva(PGDIR_PA);
         root[1]=0;
+
+        init_fs();
 
         init_pcb();
         __atomic_store_n(&vm_ready_flag,2,__ATOMIC_RELEASE);

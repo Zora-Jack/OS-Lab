@@ -2,7 +2,7 @@
 # Project Information
 # -----------------------------------------------------------------------
 
-PROJECT_IDX	= 5
+PROJECT_IDX	= 6
 
 # -----------------------------------------------------------------------
 # Host Linux Variables
@@ -158,7 +158,13 @@ gdb:
 run: qemu-image
 	$(QEMU) $(QEMU_OPTS)
 
+run-persist:
+	$(QEMU) $(QEMU_OPTS)
+
 run-smp: qemu-image
+	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT)
+
+run-smp-persist:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT)
 
 run-net: qemu-image
@@ -180,7 +186,7 @@ viewlog:
 minicom:
 	sudo $(MINICOM) -D $(TTYUSB1)
 
-.PHONY: all dirs clean floppy asm gdb run run-smp debug debug-smp run-net debug-net viewlog minicom
+.PHONY: all dirs clean floppy asm gdb run run-persist run-smp run-smp-persist debug debug-smp run-net debug-net viewlog minicom
 
 # -----------------------------------------------------------------------
 # UCAS-OS Rules

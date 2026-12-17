@@ -43,12 +43,12 @@ void sys_move_cursor(int x, int y)
     invoke_syscall(SYSCALL_CURSOR,(long)x,(long)y,IGNORE,IGNORE,IGNORE);
 }
 
-void sys_write(char *buff)
+void sys_screen_write(char *buff)
 {
     /* TODO: [p2-task1] call call_jmptab to implement sys_write */
     //call_jmptab(WRITE,(long)buff,0,0,0,0);
     /* TODO: [p2-task3] call invoke_syscall to implement sys_write */
-    invoke_syscall(SYSCALL_WRITE,(long)buff,IGNORE,IGNORE,IGNORE,IGNORE);
+    invoke_syscall(SYSCALL_SCREEN_WRITE,(long)buff,IGNORE,IGNORE,IGNORE,IGNORE);
 }
 
 void sys_reflush(void)
@@ -322,5 +322,81 @@ int sys_net_recv_port(void *rxbuffer, int pkt_num, int *pkt_lens,int port)
 {
 
     return (int)invoke_syscall(SYSCALL_NET_RECV,(long)rxbuffer,pkt_num,(long)pkt_lens,port,0);
+}
+
+/* Project 6: File System */
+int sys_mkfs(void)
+{
+    return (int)invoke_syscall(SYSCALL_FS_MKFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_statfs(void)
+{
+    return (int)invoke_syscall(SYSCALL_FS_STATFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_cd(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_CD, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_mkdir(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_MKDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_rmdir(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_RMDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_ls(char *path, int option)
+{
+    return (int)invoke_syscall(SYSCALL_FS_LS, (long)path, (long)option, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_touch(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_TOUCH, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_cat(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_CAT, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_open(char *path, int mode)
+{
+    return (int)invoke_syscall(SYSCALL_FS_OPEN, (long)path, (long)mode, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_read(int fd, char *buff, int length)
+{
+    return (int)invoke_syscall(SYSCALL_FS_READ, (long)fd, (long)buff, (long)length, IGNORE, IGNORE);
+}
+
+int sys_write(int fd, char *buff, int length)
+{
+    return (int)invoke_syscall(SYSCALL_FS_WRITE, (long)fd, (long)buff, (long)length, IGNORE, IGNORE);
+}
+
+int sys_close(int fd)
+{
+    return (int)invoke_syscall(SYSCALL_FS_CLOSE, (long)fd, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_ln(char *src_path, char *dst_path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_LN, (long)src_path, (long)dst_path, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_rm(char *path)
+{
+    return (int)invoke_syscall(SYSCALL_FS_RM, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_lseek(int fd, int offset, int whence)
+{
+    return (int)invoke_syscall(SYSCALL_FS_LSEEK, (long)fd, (long)offset, (long)whence, IGNORE, IGNORE);
 }
 /************************************************************/

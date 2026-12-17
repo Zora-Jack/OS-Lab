@@ -9,7 +9,7 @@
 #define SYSCALL_PS 5
 #define SYSCALL_GETPID 6
 #define SYSCALL_YIELD 7
-#define SYSCALL_WRITE 20
+#define SYSCALL_SCREEN_WRITE 20
 #define SYSCALL_READCH 21
 #define SYSCALL_CURSOR 22
 #define SYSCALL_REFLUSH 23
@@ -48,5 +48,22 @@
 #define SYSCALL_NET_SEND 63
 #define SYSCALL_NET_RECV 64
 #define SYSCALL_NET_BAM 66
+
+/* Project 6: File System */
+#define SYSCALL_FS_MKFS   67
+#define SYSCALL_FS_STATFS 68
+#define SYSCALL_FS_CD     69
+#define SYSCALL_FS_MKDIR  70
+#define SYSCALL_FS_RMDIR  71
+#define SYSCALL_FS_LS     72
+#define SYSCALL_FS_TOUCH  73
+#define SYSCALL_FS_CAT    74
+#define SYSCALL_FS_OPEN   75
+#define SYSCALL_FS_READ   76
+#define SYSCALL_FS_WRITE  77
+#define SYSCALL_FS_CLOSE  78
+#define SYSCALL_FS_LN     79
+#define SYSCALL_FS_RM     80
+#define SYSCALL_FS_LSEEK  81
 
 #endif

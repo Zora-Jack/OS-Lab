@@ -5,6 +5,8 @@ SECTOR_SIZE=512
 APP_BASE_LOC = 0x1f2
 swap_slot_count = 128
 page_size = 4096
+FS_START_OFFSET = 512 * 1024 * 1024
+FS_DISK_SIZE = 1024 * 1024 * 1024
 
 build_dir = Path(sys.argv[1])
 
@@ -30,7 +32,10 @@ with (build_dir/"image").open("wb") as disk:
     tail_padding = (-disk.tell()%SECTOR_SIZE)
     disk.write(b"\0"*tail_padding)
     swap_start_sector = disk.tell()//SECTOR_SIZE#加入交换区
-    disk.truncate(disk.tell()+swap_slot_count*page_size)
+    swap_end = disk.tell() + swap_slot_count * page_size
+    if swap_end > FS_START_OFFSET:
+        raise SystemExit("kernel/apps/swap exceeds FS start offset (512 MiB)")
+    disk.truncate(FS_DISK_SIZE)
 
 print(f"swap start :sector{swap_start_sector},slots:{swap_slot_count}")
 

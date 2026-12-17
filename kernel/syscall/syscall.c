@@ -6,7 +6,7 @@ long (*syscall[NUM_SYSCALLS])();
 
 static int is_screen_syscall(uint64_t syscall_no)
 {
-    return syscall_no == SYSCALL_WRITE
+    return syscall_no == SYSCALL_SCREEN_WRITE
         || syscall_no == SYSCALL_CURSOR
         || syscall_no == SYSCALL_REFLUSH
         || syscall_no == SYSCALL_CLEAR;
