@@ -49,6 +49,8 @@ static void handle_clear(int token_count, char *tokens[]);
 static void handle_exec(int token_count, char *tokens[]);
 static void handle_kill(int token_count, char *tokens[]);
 static void handle_taskset(int token_count,char *tokens[]);
+static void handle_mkfs(int token_count,char *tokens[]);
+static void handle_statfs(int token_count,char *tokens[]);
 
 static void handle_bam(int argc, char **argv)
 {
@@ -70,6 +72,8 @@ static const command_t commands[] = {
     {"exec",  handle_exec},
     {"kill",  handle_kill},
     {"taskset",handle_taskset},
+    {"mkfs",handle_mkfs},
+    {"statfs",handle_statfs}
 };
 
 #define COMMAND_COUNT (sizeof(commands)/sizeof(commands[0]))
@@ -226,6 +230,30 @@ static void handle_taskset(int token_count, char *tokens[]){
         }
     }
 
+}
+
+static void handle_mkfs(int token_count, char *tokens[]){
+    (void)tokens;//消除未使用参数警告
+    if (token_count != 1){
+        printf("Usage: mkfs\n");
+        return;
+    }
+    int ret = sys_mkfs();
+    if (ret < 0){
+        printf("mkfs failed\n");
+    }
+}
+
+static void handle_statfs(int token_count, char *tokens[]){
+    (void)tokens;
+    if (token_count != 1){
+        printf("Usage: statfs\n");
+        return;
+    }
+    int ret = sys_statfs();
+    if (ret < 0){
+        printf("statfs failed\n");
+    }
 }
 
 int main(void)

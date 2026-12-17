@@ -13,7 +13,102 @@
 #define SEEK_CUR 1
 #define SEEK_END 2
 
-/* TODO: [P6-task1] define filesystem layout macros, superblock_t, inode_t, dentry_t */
+#define FS_MAGIC              0x1234ABCDU
+#define FS_START_SECTOR       1048576U
+#define FS_BLOCK_SIZE         4096U
+#define FS_SECTOR_PER_BLOCK   8U
+#define FS_TOTAL_BLOCKS       131072U
+
+#define FS_SB_OFFSET          0U
+#define FS_SB_BLOCKS          1U
+#define FS_BMAP_OFFSET        1U
+#define FS_BMAP_BLOCKS        4U
+#define FS_IMAP_OFFSET        5U
+#define FS_IMAP_BLOCKS        1U
+#define FS_ITABLE_OFFSET      6U
+#define FS_ITABLE_BLOCKS      512U
+#define FS_DATA_OFFSET        518U
+#define FS_DATA_BLOCKS        130553U
+#define FS_BACKUP_SB_OFFSET   131071U
+
+#define FS_NUM_INODES         16384U
+#define FS_INODE_SIZE         128U
+#define FS_INODES_PER_BLOCK   (FS_BLOCK_SIZE / FS_INODE_SIZE)
+#define FS_DENTRY_SIZE        64U
+#define FS_DENTRIES_PER_BLOCK (FS_BLOCK_SIZE / FS_DENTRY_SIZE)
+#define FS_MAX_NAME_LEN       56U
+#define FS_ROOT_INO           0U
+#define FS_DIRECT_BLOCKS      12U
+#define FS_PTRS_PER_BLOCK     (FS_BLOCK_SIZE / sizeof(uint32_t))
+#define FS_INIT_USED_BLOCKS   (FS_DATA_OFFSET + 2U)
+
+#define INODE_FREE            0U
+#define INODE_FILE            1U
+#define INODE_DIR             2U
+
+typedef struct superblock
+{
+    uint32_t magic;
+    uint32_t block_size;
+    uint32_t inode_size;
+    uint32_t dentry_size;
+
+    uint32_t fs_start_sector;
+    uint32_t bmap_offset;
+    uint32_t imap_offset;
+    uint32_t itable_offset;
+    uint32_t data_offset;
+    uint32_t backup_sb_offset;
+
+    uint32_t bmap_blocks;
+    uint32_t imap_blocks;
+    uint32_t itable_blocks;
+    uint32_t data_blocks;
+
+    uint32_t fs_total_blocks;
+    uint32_t used_blocks;
+    uint32_t total_inodes;
+    uint32_t used_inodes;
+
+    uint32_t root_ino;
+    uint32_t check_sum;
+
+
+}superblock_t;
+
+typedef struct inode
+{
+    uint32_t ino;
+    uint16_t type;
+    uint16_t mode;
+    uint32_t nlinks;
+    uint32_t allocated_blocks;
+    uint64_t size;
+    uint64_t ctime;
+    uint64_t mtime;
+    uint64_t atime;
+    uint32_t direct[12];
+    uint32_t indirect1;
+    uint32_t indirect2;
+    uint32_t indirect3;
+    uint32_t reserved[5];
+}inode_t;
+
+typedef struct dentry
+{
+    char name[FS_MAX_NAME_LEN];
+    uint32_t ino;
+    uint16_t type;
+    uint16_t valid;
+}dentry_t;
+
+/* 编译期校验落盘结构体尺寸，防止字段修改或编译器对齐 padding 导致磁盘布局错位 */
+_Static_assert(sizeof(superblock_t) <= 512, "superblock_t must fit within one 512B sector");
+_Static_assert(sizeof(inode_t) == FS_INODE_SIZE, "inode_t must be exactly 128 bytes");
+_Static_assert(sizeof(dentry_t) == FS_DENTRY_SIZE, "dentry_t must be exactly 64 bytes");
+
+
+
 /* TODO: [P6-task2] define fdesc_t */
 
 /* Kernel filesystem initialization (called at boot before starting shell) */
