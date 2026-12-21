@@ -3,13 +3,14 @@
 #include <os/string.h>
 #include <printk.h>
 
+#define BITS_PER_BLOCK (FS_BLOCK_SIZE * 8U)
 
 static superblock_t sb;
 static int fs_mounted = 0;
 static uint32_t cwd_ino = 0;
 
 static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
-
+static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 
 static int fs_read_block(uint32_t block_no,void *buf){
     if (block_no >= FS_TOTAL_BLOCKS){
@@ -33,6 +34,14 @@ static void bitmap_set(uint8_t *buf,uint32_t bit){
     buf[bit/8]|=(uint8_t)(1U<<(bit%8));
 }
 
+static void bitmap_clear(uint8_t *buf,uint32_t bit){
+    buf[bit/8]&=((uint8_t)~(1U<<(bit%8)));
+}
+
+static int  bitmap_test(uint8_t *buf,uint32_t bit){
+    return (buf[bit/8]>>(bit%8))&1U;
+}
+
 static uint32_t calc_sb_checksum(const superblock_t *s){
     const uint32_t *words = (const uint32_t*)s;
     uint32_t checksum = 0;
@@ -41,6 +50,303 @@ static uint32_t calc_sb_checksum(const superblock_t *s){
     }
     return checksum^0xffffffff;
 }
+
+static void fs_sync_superblock(void){
+    sb.check_sum = calc_sb_checksum(&sb);
+    memset(block_buf,0,FS_BLOCK_SIZE);
+    memcpy(block_buf,(const uint8_t*)&sb,sizeof(sb));
+    fs_write_block(FS_SB_OFFSET,block_buf);
+    fs_write_block(FS_BACKUP_SB_OFFSET,block_buf);
+}
+
+static uint32_t alloc_block(void)
+{
+    for (uint32_t block_num = 0; block_num < FS_BMAP_BLOCKS; block_num++) {
+        uint32_t base = block_num * BITS_PER_BLOCK;
+        uint32_t start = (base < FS_DATA_OFFSET) ? (FS_DATA_OFFSET - base) : 0;
+        uint32_t end = (base + BITS_PER_BLOCK > FS_BACKUP_SB_OFFSET)
+                           ? (FS_BACKUP_SB_OFFSET - base)
+                           : BITS_PER_BLOCK;
+
+        fs_read_block(FS_BMAP_OFFSET + block_num, block_buf);
+        for (uint32_t bit = start; bit < end; bit++) {
+            if (bitmap_test(block_buf, bit) == 0) {
+                uint32_t b = base + bit;
+                bitmap_set(block_buf, bit);
+                fs_write_block(FS_BMAP_OFFSET + block_num, block_buf);
+                memset(block_buf, 0, FS_BLOCK_SIZE);
+                fs_write_block(b, block_buf);
+                sb.used_blocks++;
+                fs_sync_superblock();
+                return b;
+            }
+        }
+    }
+    return 0;
+}
+
+static int free_block(uint32_t block_no)
+{
+    if (block_no < FS_DATA_OFFSET || block_no >= FS_BACKUP_SB_OFFSET) {
+        return -1;
+    }
+
+    uint32_t bit = block_no % BITS_PER_BLOCK;
+    uint32_t block_num = block_no / BITS_PER_BLOCK;
+    fs_read_block(FS_BMAP_OFFSET + block_num, block_buf);
+    if (bitmap_test(block_buf, bit) == 0) {
+        return -1;
+    }
+    bitmap_clear(block_buf, bit);
+    fs_write_block(FS_BMAP_OFFSET + block_num, block_buf);
+    sb.used_blocks--;
+    fs_sync_superblock();
+    return 0;
+}
+
+static int read_inode(uint32_t ino, inode_t *out)
+{
+    if (ino >= FS_NUM_INODES) {
+        return -1;
+    }
+    uint32_t block_num = ino / FS_INODES_PER_BLOCK;
+    uint32_t block_offset = (ino % FS_INODES_PER_BLOCK) * FS_INODE_SIZE;
+    fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    memcpy((uint8_t *)out, block_buf + block_offset, sizeof(inode_t));
+    return 0;
+}
+
+static int write_inode(uint32_t ino, const inode_t *in)
+{
+    if (ino >= FS_NUM_INODES) {
+        return -1;
+    }
+    uint32_t block_num = ino / FS_INODES_PER_BLOCK;
+    uint32_t block_offset = (ino % FS_INODES_PER_BLOCK) * FS_INODE_SIZE;
+    fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    memcpy(block_buf + block_offset, (const uint8_t *)in, sizeof(inode_t));
+    fs_write_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    return 0;
+}
+
+static int alloc_inode(void)
+{
+    fs_read_block(FS_IMAP_OFFSET, block_buf);
+    for (uint32_t ino = 1; ino < FS_NUM_INODES; ino++) {
+        if (bitmap_test(block_buf, ino) == 0) {
+            bitmap_set(block_buf, ino);
+            fs_write_block(FS_IMAP_OFFSET, block_buf);
+            sb.used_inodes++;
+            fs_sync_superblock();
+            return (int)ino;
+        }
+    }
+    return -1;
+}
+
+static int free_inode(uint32_t ino)
+{
+    if (ino == FS_ROOT_INO || ino >= FS_NUM_INODES) {
+        return -1;
+    }
+    fs_read_block(FS_IMAP_OFFSET, block_buf);
+    if (bitmap_test(block_buf, ino) == 0) {
+        return -1;
+    }
+    bitmap_clear(block_buf, ino);
+    fs_write_block(FS_IMAP_OFFSET, block_buf);
+
+    inode_t empty_inode;
+    memset(&empty_inode, 0, sizeof(empty_inode));
+    write_inode(ino, &empty_inode);
+
+    sb.used_inodes--;
+    fs_sync_superblock();
+    return 0;
+}
+
+static uint32_t inode_get_block(inode_t *inode,uint32_t bidx,int create){
+    if (bidx >= FS_DIRECT_BLOCKS) return 0;
+    if (inode->direct[bidx]==0 && create!=0){
+        inode->direct[bidx]=alloc_block();
+        inode->allocated_blocks++;
+        
+    }
+    return inode->direct[bidx];
+}
+
+static int dir_lookup(const inode_t *dir_inode,const char *name,dentry_t *out){
+    for (int bidx=0;bidx<FS_DIRECT_BLOCKS;bidx++){
+        if (dir_inode->direct[bidx]!=0){
+            fs_read_block(dir_inode->direct[bidx],dir_buf);
+            dentry_t *entries = (dentry_t *)dir_buf;
+            for (int i=0;i<FS_DENTRIES_PER_BLOCK;i++){
+                if (entries[i].valid==1 && strcmp(entries[i].name,name)==0){
+                    memcpy((uint8_t *)out,(const uint8_t *)&entries[i],sizeof(dentry_t));
+                    return 0;
+                }
+            }
+        }
+    }
+    return -1;
+}
+
+static int dir_add_entry(inode_t *dir_inode,const char *name,uint32_t child_ino,uint16_t type){
+    if (strlen(name)>=FS_MAX_NAME_LEN){
+        return -1;
+    }
+    for (int bidx=0;bidx<FS_DIRECT_BLOCKS;bidx++){
+        if (dir_inode->direct[bidx]!=0){
+            fs_read_block(dir_inode->direct[bidx],dir_buf);
+            dentry_t *entries = (dentry_t *)dir_buf;
+            for (int i=0;i<FS_DENTRIES_PER_BLOCK;i++){
+                if (entries[i].valid==0){
+                    entries[i].valid=1;
+                    strcpy(entries[i].name,name);
+                    entries[i].ino=child_ino;
+                    entries[i].type=type;
+                    dir_inode->size+=sizeof(dentry_t);
+                    fs_write_block(dir_inode->direct[bidx],dir_buf);
+                    write_inode(dir_inode->ino,dir_inode);
+                    return 0;
+                }
+            }
+        }
+        else{
+            inode_get_block(dir_inode,bidx,1);
+            fs_read_block(dir_inode->direct[bidx],dir_buf);
+            dentry_t *entries = (dentry_t *)dir_buf;
+                    entries[0].valid=1;
+                    strcpy(entries[0].name,name);
+                    entries[0].ino=child_ino;
+                    entries[0].type=type;
+                    dir_inode->size+=sizeof(dentry_t);
+                    fs_write_block(dir_inode->direct[bidx],dir_buf);
+                    write_inode(dir_inode->ino,dir_inode);
+                    return 0;
+                
+            
+        }
+    }
+    return -1;
+
+}
+
+static int dir_remove_entry(inode_t *dir_inode,const char *name){
+    if (strlen(name)>=FS_MAX_NAME_LEN){
+        return -1;
+    }
+    for (int bidx=0;bidx<FS_DIRECT_BLOCKS;bidx++){
+        if (dir_inode->direct[bidx]!=0){
+            fs_read_block(dir_inode->direct[bidx],dir_buf);
+            dentry_t *entries = (dentry_t *)dir_buf;
+            for (int i=0;i<FS_DENTRIES_PER_BLOCK;i++){
+                if (entries[i].valid==1 && strcmp(entries[i].name,name)==0){
+                    entries[i].valid=0;
+                    dir_inode->size-=sizeof(dentry_t);
+                    fs_write_block(dir_inode->direct[bidx],dir_buf);
+                    write_inode(dir_inode->ino,dir_inode);
+                    return 0;
+                }
+            }
+        }
+    }
+    return -1;
+}
+
+static int path_lookup(const char *path, uint32_t *out_ino)
+{
+    if (path == NULL || path[0] == '\0' || out_ino == NULL) {
+        return -1;
+    }
+
+    uint32_t cur_ino = (path[0] == '/') ? FS_ROOT_INO : cwd_ino;
+    const char *p = path;
+
+    while (*p != '\0') {
+        while (*p == '/') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+
+        char comp[FS_MAX_NAME_LEN];
+        uint32_t len = 0;
+        while (*p != '\0' && *p != '/') {
+            if (len >= FS_MAX_NAME_LEN - 1) {
+                return -1;
+            }
+            comp[len++] = *p++;
+        }
+        comp[len] = '\0';
+
+        inode_t cur_inode;
+        if (read_inode(cur_ino, &cur_inode) < 0 || cur_inode.type != INODE_DIR) {
+            return -1;
+        }
+
+        dentry_t ent;
+        if (dir_lookup(&cur_inode, comp, &ent) < 0) {
+            return -1;
+        }
+        cur_ino = ent.ino;
+    }
+
+    *out_ino = cur_ino;
+    return 0;
+}
+
+static int path_resolve_parent(const char *path, uint32_t *parent_ino, char *leaf_name)
+{
+    if (path == NULL || path[0] == '\0' || parent_ino == NULL || leaf_name == NULL) {
+        return -1;
+    }
+
+    int len = strlen(path);
+    while (len > 0 && path[len - 1] == '/') {
+        len--;
+    }
+    if (len == 0) {
+        return -1;
+    }
+
+    int slash = len - 1;
+    while (slash >= 0 && path[slash] != '/') {
+        slash--;
+    }
+
+    int leaf_len = len - (slash + 1);
+    if (leaf_len <= 0 || leaf_len >= (int)FS_MAX_NAME_LEN) {
+        return -1;
+    }
+    memcpy((uint8_t *)leaf_name, (const uint8_t *)(path + slash + 1), (uint32_t)leaf_len);
+    leaf_name[leaf_len] = '\0';
+
+    if (slash < 0) {
+        *parent_ino = cwd_ino;
+    } else if (slash == 0) {
+        *parent_ino = FS_ROOT_INO;
+    } else {
+        char parent_path[256];
+        if (slash >= (int)sizeof(parent_path)) {
+            return -1;
+        }
+        memcpy((uint8_t *)parent_path, (const uint8_t *)path, (uint32_t)slash);
+        parent_path[slash] = '\0';
+        if (path_lookup(parent_path, parent_ino) < 0) {
+            return -1;
+        }
+    }
+
+    inode_t p_inode;
+    if (read_inode(*parent_ino, &p_inode) < 0 || p_inode.type != INODE_DIR) {
+        return -1;
+    }
+    return 0;
+}
+
+
 int init_fs(void)
 {
     fs_read_block(FS_SB_OFFSET, block_buf);
@@ -217,33 +523,226 @@ int do_statfs(void)
     return 0;
 }
 
+static void ls_print_entry(const dentry_t *ent, int option)
+{
+    if (option == 0) {
+        printk("%s  ", ent->name);
+        return;
+    }
+
+    inode_t child;
+    if (read_inode(ent->ino, &child) < 0) {
+        return;
+    }
+    char type_ch = (child.type == INODE_DIR) ? 'd' : '-';
+    printk("%c  ino:%u  links:%u  size:%lu  %s\n",
+           type_ch, child.ino, child.nlinks, child.size, ent->name);
+}
+
 int do_cd(char *path)
 {
-    /* TODO: [P6-task1] change current working directory */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t target_ino;
+    if (path_lookup(path, &target_ino) < 0) {
+        return -1;
+    }
+
+    inode_t target;
+    if (read_inode(target_ino, &target) < 0 || target.type != INODE_DIR) {
+        return -1;
+    }
+
+    cwd_ino = target_ino;
+    return 0;
 }
 
 int do_mkdir(char *path)
 {
-    /* TODO: [P6-task1] create directory */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t parent_ino;
+    char leaf_name[FS_MAX_NAME_LEN];
+    if (path_resolve_parent(path, &parent_ino, leaf_name) < 0) {
+        return -1;
+    }
+    if (strcmp(leaf_name, ".") == 0 || strcmp(leaf_name, "..") == 0) {
+        return -1;
+    }
+
+    inode_t parent;
+    if (read_inode(parent_ino, &parent) < 0 || parent.type != INODE_DIR) {
+        return -1;
+    }
+
+    dentry_t tmp;
+    if (dir_lookup(&parent, leaf_name, &tmp) == 0) {
+        return -1;
+    }
+
+    int alloc_res = alloc_inode();
+    if (alloc_res < 0) {
+        return -1;
+    }
+    uint32_t new_ino = (uint32_t)alloc_res;
+
+    uint32_t new_blk = alloc_block();
+    if (new_blk == 0) {
+        free_inode(new_ino);
+        return -1;
+    }
+
+    inode_t new_inode;
+    memset(&new_inode, 0, sizeof(new_inode));
+    new_inode.ino = new_ino;
+    new_inode.type = INODE_DIR;
+    new_inode.nlinks = 2;
+    new_inode.allocated_blocks = 1;
+    new_inode.size = 2 * sizeof(dentry_t);
+    new_inode.direct[0] = new_blk;
+    write_inode(new_ino, &new_inode);
+
+    memset(dir_buf, 0, FS_BLOCK_SIZE);
+    dentry_t *entries = (dentry_t *)dir_buf;
+    strcpy(entries[0].name, ".");
+    entries[0].ino = new_ino;
+    entries[0].type = INODE_DIR;
+    entries[0].valid = 1;
+
+    strcpy(entries[1].name, "..");
+    entries[1].ino = parent_ino;
+    entries[1].type = INODE_DIR;
+    entries[1].valid = 1;
+    fs_write_block(new_blk, dir_buf);
+
+    if (dir_add_entry(&parent, leaf_name, new_ino, INODE_DIR) < 0) {
+        free_block(new_blk);
+        free_inode(new_ino);
+        return -1;
+    }
+
+    parent.nlinks++;
+    write_inode(parent_ino, &parent);
+    return 0;
 }
 
 int do_rmdir(char *path)
 {
-    /* TODO: [P6-task1] remove empty directory */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t parent_ino;
+    char leaf_name[FS_MAX_NAME_LEN];
+    if (path_resolve_parent(path, &parent_ino, leaf_name) < 0) {
+        return -1;
+    }
+    if (strcmp(leaf_name, ".") == 0 || strcmp(leaf_name, "..") == 0) {
+        return -1;
+    }
+
+    inode_t parent;
+    if (read_inode(parent_ino, &parent) < 0 || parent.type != INODE_DIR) {
+        return -1;
+    }
+
+    dentry_t child_d;
+    if (dir_lookup(&parent, leaf_name, &child_d) < 0) {
+        return -1;
+    }
+
+    uint32_t target_ino = child_d.ino;
+    if (target_ino == FS_ROOT_INO || target_ino == cwd_ino) {
+        return -1;
+    }
+
+    inode_t child;
+    if (read_inode(target_ino, &child) < 0 || child.type != INODE_DIR) {
+        return -1;
+    }
+
+    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
+        if (child.direct[bidx] == 0) {
+            continue;
+        }
+        fs_read_block(child.direct[bidx], dir_buf);
+        dentry_t *entries = (dentry_t *)dir_buf;
+        for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
+            if (entries[i].valid == 0) {
+                continue;
+            }
+            if (strcmp(entries[i].name, ".") != 0 &&
+                strcmp(entries[i].name, "..") != 0) {
+                return -1;
+            }
+        }
+    }
+
+    if (dir_remove_entry(&parent, leaf_name) < 0) {
+        return -1;
+    }
+    parent.nlinks--;
+    write_inode(parent_ino, &parent);
+
+    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
+        if (child.direct[bidx] != 0) {
+            free_block(child.direct[bidx]);
+        }
+    }
+    free_inode(target_ino);
+    return 0;
 }
 
 int do_ls(char *path, int option)
 {
-    /* TODO: [P6-task1] list directory entries (option != 0 for ls -l) */
-    (void)path;
-    (void)option;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t target_ino;
+    if (path == NULL || path[0] == '\0') {
+        target_ino = cwd_ino;
+    } else if (path_lookup(path, &target_ino) < 0) {
+        return -1;
+    }
+
+    inode_t target;
+    if (read_inode(target_ino, &target) < 0) {
+        return -1;
+    }
+
+    if (target.type == INODE_FILE) {
+        if (option == 0) {
+            printk("%s\n", path);
+        } else {
+            printk("-  ino:%u  links:%u  size:%lu  %s\n",
+                   target.ino, target.nlinks, target.size, path);
+        }
+        return 0;
+    }
+
+    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
+        if (target.direct[bidx] == 0) {
+            continue;
+        }
+        fs_read_block(target.direct[bidx], dir_buf);
+        dentry_t *entries = (dentry_t *)dir_buf;
+        for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
+            if (entries[i].valid == 0) {
+                continue;
+            }
+            ls_print_entry(&entries[i], option);
+        }
+    }
+
+    if (option == 0) {
+        printk("\n");
+    }
+    return 0;
 }
 
 int do_touch(char *path)

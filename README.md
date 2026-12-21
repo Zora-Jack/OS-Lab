@@ -1,6 +1,6 @@
 # Project 6 文件系统
 
-`Project6` 基于 `Project5`（`1f733c5`）创建。当前已完成 Project 6 的初始启动骨架接线（镜像扩容、`sys_screen_write` 改名、FS 系统调用表预留、内核桩函数、无网卡 QEMU 兼容及基础测例 `rwfile.c`），后续按任务书分阶段增量实现物理文件系统、文件操作、A-core 扩展与 C-core 页缓存。
+`Project6` 基于 `Project5`（`1f733c5`）创建。当前已完成 Project 6 初始骨架接线与任务一（物理文件系统布局、自动挂载/`mkfs`/`statfs` 及多级目录操作 `cd`/`mkdir`/`rmdir`/`ls`/`ls -l`），后续按任务书增量实现任务二文件操作、A-core 扩展与 C-core 页缓存。
 
 [Project 6 设计评审文档](docs/review/project6-design-review.md)
 
@@ -25,7 +25,7 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 初始骨架 | 镜像扩容至 `1 GiB`、`sys_screen_write` 改名、FS 系统调用接线、无网卡 QEMU 兼容 | 已完成 |
-| 任务一 | 磁盘布局与元数据结构、`init_fs`/`mkfs`/`statfs`、目录操作（`cd`/`mkdir`/`rmdir`/`ls`）与 shell 命令 | 待实现 |
+| 任务一 | 磁盘布局与元数据结构、`init_fs`/`mkfs`/`statfs`、目录操作（`cd`/`mkdir`/`rmdir`/`ls`）与 shell 命令 | 已完成 |
 | 任务二 | 文件描述符表、`touch`/`cat`/`open`/`read`/`write`/`close`、`rwfile.c` 与重启持久化验证 | 待实现 |
 | A-core | 多级目录与相对路径、`ln`/`ls -l`/`rm`、间接索引大文件（≥ 128 MiB 空洞）与 `lseek` | 待实现 |
 | 任务三 & C-core | 页缓存与 dentry 哈希表、`write back`/`write through` 与 `/proc/sys/vm`、对比评测、互测与扩展功能 | 待实现 |

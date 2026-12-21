@@ -51,6 +51,10 @@ static void handle_kill(int token_count, char *tokens[]);
 static void handle_taskset(int token_count,char *tokens[]);
 static void handle_mkfs(int token_count,char *tokens[]);
 static void handle_statfs(int token_count,char *tokens[]);
+static void handle_cd(int token_count,char *tokens[]);
+static void handle_mkdir(int token_count,char *tokens[]);
+static void handle_rmdir(int token_count,char *tokens[]);
+static void handle_ls(int token_count,char *tokens[]);
 
 static void handle_bam(int argc, char **argv)
 {
@@ -73,7 +77,11 @@ static const command_t commands[] = {
     {"kill",  handle_kill},
     {"taskset",handle_taskset},
     {"mkfs",handle_mkfs},
-    {"statfs",handle_statfs}
+    {"statfs",handle_statfs},
+    {"cd",handle_cd},
+    {"mkdir",handle_mkdir},
+    {"rmdir",handle_rmdir},
+    {"ls",handle_ls}
 };
 
 #define COMMAND_COUNT (sizeof(commands)/sizeof(commands[0]))
@@ -253,6 +261,66 @@ static void handle_statfs(int token_count, char *tokens[]){
     int ret = sys_statfs();
     if (ret < 0){
         printf("statfs failed\n");
+    }
+}
+
+static void handle_cd(int token_count, char *tokens[]){
+    (void)tokens;
+    if (token_count != 2){
+        printf("Usage: cd <path>\n");
+        return;
+    }
+    int ret = sys_cd(tokens[1]);
+    if (ret < 0){
+        printf("cd failed\n");
+    }
+}
+
+static void handle_mkdir(int token_count, char *tokens[]){
+    (void)tokens;
+    if (token_count != 2){
+        printf("Usage: mkdir <path>\n");
+        return;
+    }
+    int ret = sys_mkdir(tokens[1]);
+    if (ret < 0){
+        printf("mkdir failed\n");
+    }
+}
+
+
+static void handle_rmdir(int token_count, char *tokens[]){
+    (void)tokens;
+    if (token_count != 2){
+        printf("Usage: rmdir <path>\n");
+        return;
+    }
+    int ret = sys_rmdir(tokens[1]);
+    if (ret < 0){
+        printf("rmdir failed\n");
+    }
+}
+
+static void handle_ls(int token_count, char *tokens[]){
+    int option = 0;
+    char *path = "";
+
+    if (token_count > 3){
+        printf("Usage: ls [-l] [path]\n");
+        return;
+    }
+
+    for (int i = 1; i < token_count; i++){
+        if (strcmp(tokens[i], "-l") == 0){
+            option = 1;
+        } else {
+            path = tokens[i];
+        }
+    }
+
+    int ret = sys_ls(path, option);
+    if (ret < 0){
+        printf("ls failed\n");
     }
 }
 
