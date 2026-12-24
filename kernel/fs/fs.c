@@ -4,6 +4,7 @@
 #include <printk.h>
 
 #define BITS_PER_BLOCK (FS_BLOCK_SIZE * 8U)
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 static superblock_t sb;
 static int fs_mounted = 0;
@@ -11,6 +12,8 @@ static uint32_t cwd_ino = 0;
 
 static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
+static fdesc_t fdesc_array[NUM_FDESCS];
+static uint8_t data_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 
 static int fs_read_block(uint32_t block_no,void *buf){
     if (block_no >= FS_TOTAL_BLOCKS){
@@ -362,6 +365,7 @@ int init_fs(void)
             printk("[FS] Recovered primary superblock from backup.\n");
         }
     }
+    memset(fdesc_array, 0, sizeof(fdesc_array));
     cwd_ino = sb.root_ino;
     fs_mounted = 1;
     printk("[FS] Mounted existing filesystem (used blocks: %u/%u, used inodes: %u/%u).\n",
@@ -479,6 +483,7 @@ int do_mkfs(void)
     fs_write_block(FS_SB_OFFSET, block_buf);
     fs_write_block(FS_BACKUP_SB_OFFSET, block_buf);
 
+    memset(fdesc_array, 0, sizeof(fdesc_array));
     cwd_ino = FS_ROOT_INO;
     fs_mounted = 1;
     printk("[FS] Initialize filesystem finished!\n");
@@ -748,48 +753,214 @@ int do_ls(char *path, int option)
 int do_touch(char *path)
 {
     /* TODO: [P6-task2] create an empty regular file */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t parent_ino;
+    char leaf_name[FS_MAX_NAME_LEN];
+    if (path_resolve_parent(path, &parent_ino, leaf_name) < 0) {
+        return -1;
+    }
+    if (strcmp(leaf_name, ".") == 0 || strcmp(leaf_name, "..") == 0) {
+        return -1;
+    }
+
+    inode_t parent;
+    if (read_inode(parent_ino, &parent) < 0 || parent.type != INODE_DIR) {
+        return -1;
+    }
+
+    dentry_t tmp;
+    if (dir_lookup(&parent, leaf_name, &tmp) == 0) {
+        return -1;
+    }
+
+    int alloc_res = alloc_inode();
+    if (alloc_res < 0) {
+        return -1;
+    }
+    uint32_t new_ino = (uint32_t)alloc_res;
+
+    inode_t new_inode;
+    memset(&new_inode, 0, sizeof(new_inode));
+    new_inode.ino = new_ino;
+    new_inode.type = INODE_FILE;
+    new_inode.nlinks = 1;
+    new_inode.allocated_blocks = 0;
+    new_inode.size = 0;
+    write_inode(new_ino, &new_inode);
+
+    if (dir_add_entry(&parent, leaf_name, new_ino, INODE_FILE) < 0) {
+        free_inode(new_ino);
+        return -1;
+    }
+
+    write_inode(parent_ino, &parent);
+    return 0;
+
 }
 
 int do_cat(char *path)
 {
-    /* TODO: [P6-task2] print file content */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t target_ino;
+    if (path_lookup(path, &target_ino) < 0) {
+        return -1;
+    }
+
+    inode_t target;
+    if (read_inode(target_ino, &target) < 0 || target.type != INODE_FILE) {
+        return -1;
+    }
+
+    uint64_t remain = target.size;
+    uint32_t bidx = 0;
+    while (remain > 0) {
+        uint32_t chunk = (remain > FS_BLOCK_SIZE) ? FS_BLOCK_SIZE : (uint32_t)remain;
+        uint32_t blk = inode_get_block(&target, bidx, 0);
+        if (blk != 0) {
+            fs_read_block(blk, data_buf);
+            for (uint32_t i = 0; i < chunk; i++) {
+                printk("%c", data_buf[i]);
+            }
+        }
+        remain -= chunk;
+        bidx++;
+    }
+    return 0;
 }
 
 int do_fopen(char *path, int mode)
 {
-    /* TODO: [P6-task2] open file and allocate a file descriptor */
-    (void)path;
-    (void)mode;
+    if (!fs_mounted) {
+        return -1;
+    }
+    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_RDWR) {
+        return -1;
+    }
+
+    uint32_t target_ino;
+    if (path_lookup(path, &target_ino) < 0) {
+        return -1;
+    }
+
+    inode_t target;
+    if (read_inode(target_ino, &target) < 0 || target.type != INODE_FILE) {
+        return -1;
+    }
+
+    for (int i = 0; i < (int)NUM_FDESCS; i++) {
+        fdesc_t *fdesc = &fdesc_array[i];
+        if (fdesc->valid == 0) {
+            fdesc->valid = 1;
+            fdesc->ino = target_ino;
+            fdesc->mode = (uint16_t)mode;
+            fdesc->r_pos = 0;
+            fdesc->w_pos = 0;
+            return i;
+        }
+    }
     return -1;
 }
 
 int do_fread(int fd, char *buff, int length)
 {
-    /* TODO: [P6-task2] read bytes from open file descriptor */
-    (void)fd;
-    (void)buff;
-    (void)length;
-    return -1;
+    if (!fs_mounted || fd < 0 || fd >= (int)NUM_FDESCS || buff == NULL || length < 0) {
+        return -1;
+    }
+
+    fdesc_t *fdesc = &fdesc_array[fd];
+    if (fdesc->valid != 1 || fdesc->mode == O_WRONLY) {
+        return -1;
+    }
+
+    inode_t inode;
+    if (read_inode(fdesc->ino, &inode) < 0) {
+        return -1;
+    }
+    if (fdesc->r_pos >= inode.size || length == 0) {
+        return 0;
+    }
+
+    uint64_t avail = inode.size - fdesc->r_pos;
+    if ((uint64_t)length > avail) {
+        length = (int)avail;
+    }
+
+    int sum = 0;
+    while (length > 0) {
+        uint32_t bidx = (uint32_t)(fdesc->r_pos / FS_BLOCK_SIZE);
+        uint32_t off = (uint32_t)(fdesc->r_pos % FS_BLOCK_SIZE);
+        int chunk = MIN(length, (int)(FS_BLOCK_SIZE - off));
+        uint32_t blk = inode_get_block(&inode, bidx, 0);
+        if (blk == 0) {
+            memset(buff + sum, 0, (uint32_t)chunk);
+        } else {
+            fs_read_block(blk, data_buf);
+            memcpy((uint8_t *)(buff + sum), data_buf + off, (uint32_t)chunk);
+        }
+        fdesc->r_pos += (uint64_t)chunk;
+        sum += chunk;
+        length -= chunk;
+    }
+
+    return sum;
 }
 
 int do_fwrite(int fd, char *buff, int length)
 {
-    /* TODO: [P6-task2] write bytes to open file descriptor */
-    (void)fd;
-    (void)buff;
-    (void)length;
-    return -1;
+    if (!fs_mounted || fd < 0 || fd >= (int)NUM_FDESCS || buff == NULL || length < 0) {
+        return -1;
+    }
+
+    fdesc_t *fdesc = &fdesc_array[fd];
+    if (fdesc->valid != 1 || fdesc->mode == O_RDONLY) {
+        return -1;
+    }
+
+    inode_t inode;
+    if (read_inode(fdesc->ino, &inode) < 0) {
+        return -1;
+    }
+
+    int sum = 0;
+    while (length > 0) {
+        uint32_t bidx = (uint32_t)(fdesc->w_pos / FS_BLOCK_SIZE);
+        uint32_t off = (uint32_t)(fdesc->w_pos % FS_BLOCK_SIZE);
+        int chunk = MIN(length, (int)(FS_BLOCK_SIZE - off));
+        uint32_t blk = inode_get_block(&inode, bidx, 1);
+        if (blk == 0) {
+            break;
+        }
+        if (off != 0 || chunk < (int)FS_BLOCK_SIZE) {
+            fs_read_block(blk, data_buf);
+        }
+        memcpy(data_buf + off, (const uint8_t *)(buff + sum), (uint32_t)chunk);
+        fs_write_block(blk, data_buf);
+        fdesc->w_pos += (uint64_t)chunk;
+        sum += chunk;
+        length -= chunk;
+    }
+
+    if (fdesc->w_pos > inode.size) {
+        inode.size = fdesc->w_pos;
+    }
+    write_inode(fdesc->ino, &inode);
+
+    return sum;
 }
 
 int do_fclose(int fd)
 {
-    /* TODO: [P6-task2] release file descriptor */
-    (void)fd;
-    return -1;
+    if (fd < 0 || fd >= (int)NUM_FDESCS || fdesc_array[fd].valid == 0) {
+        return -1;
+    }
+    fdesc_array[fd].valid = 0;
+    return 0;
 }
 
 int do_ln(char *src_path, char *dst_path)

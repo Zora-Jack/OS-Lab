@@ -46,6 +46,8 @@
 #define INODE_FILE            1U
 #define INODE_DIR             2U
 
+#define NUM_FDESCS            32U
+
 typedef struct superblock
 {
     uint32_t magic;
@@ -101,6 +103,16 @@ typedef struct dentry
     uint16_t type;
     uint16_t valid;
 }dentry_t;
+
+typedef struct fdest
+{
+    uint32_t ino;
+    uint16_t mode;
+    uint16_t valid;
+    uint64_t r_pos;
+    uint64_t w_pos;
+}fdesc_t;
+
 
 /* 编译期校验落盘结构体尺寸，防止字段修改或编译器对齐 padding 导致磁盘布局错位 */
 _Static_assert(sizeof(superblock_t) <= 512, "superblock_t must fit within one 512B sector");
