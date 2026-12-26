@@ -109,8 +109,11 @@ typedef struct fdest
     uint32_t ino;
     uint16_t mode;
     uint16_t valid;
+    pid_t owner_pid;
+    bool unlinked;      /* Last directory entry removed, fd still usable. */
     uint64_t r_pos;
     uint64_t w_pos;
+    uint64_t cur_pos;   /* SEEK_CUR follows the last successful read, write or seek. */
 }fdesc_t;
 
 
@@ -119,16 +122,13 @@ _Static_assert(sizeof(superblock_t) <= 512, "superblock_t must fit within one 51
 _Static_assert(sizeof(inode_t) == FS_INODE_SIZE, "inode_t must be exactly 128 bytes");
 _Static_assert(sizeof(dentry_t) == FS_DENTRY_SIZE, "dentry_t must be exactly 64 bytes");
 
-
-
-/* TODO: [P6-task2] define fdesc_t */
-
 /* Kernel filesystem initialization (called at boot before starting shell) */
 int init_fs(void);
+void fs_close_all_for_process(pid_t pid);
 
 /* Task 1: physical filesystem & directory syscalls */
 int do_mkfs(void);
-int do_statfs(void);
+long do_statfs(int usage_only);
 int do_cd(char *path);
 int do_mkdir(char *path);
 int do_rmdir(char *path);

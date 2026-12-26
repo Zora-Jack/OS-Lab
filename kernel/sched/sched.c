@@ -3,6 +3,7 @@
 #include <asm.h>
 #include <asm/unistd.h>
 #include <os/loader.h>
+#include <os/fs.h>
 #include <os/irq.h>
 #include <os/sched.h>
 #include <os/lock.h>
@@ -364,6 +365,7 @@ static void terminate_process(pcb_t *target)
     // another hart can resume a waiter or reap its stack and page table.
     target->status = PCB_EXIT;
     release_process_locks(target->pid);
+    fs_close_all_for_process(target->pid);
     while (!list_empty(&target->waitpid_queue)) {
         do_unblock(target->waitpid_queue.next);
     }

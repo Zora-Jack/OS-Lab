@@ -335,6 +335,20 @@ int sys_statfs(void)
     return (int)invoke_syscall(SYSCALL_FS_STATFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+int sys_statfs_usage(uint32_t *blocks, uint32_t *inodes)
+{
+    if (!blocks || !inodes) {
+        return -1;
+    }
+    long counts = invoke_syscall(SYSCALL_FS_STATFS, 1, IGNORE, IGNORE, IGNORE, IGNORE);
+    if (counts < 0) {
+        return -1;
+    }
+    *blocks = (uint32_t)((uint64_t)counts >> 32);
+    *inodes = (uint32_t)counts;
+    return 0;
+}
+
 int sys_cd(char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_CD, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);

@@ -96,6 +96,8 @@ int sys_net_recv_port(void *rxbuffer,int pkt_num,int *pkt_lens,int port);
 
 int sys_mkfs(void);
 int sys_statfs(void);
+#define HAVE_SYS_STATFS_USAGE 1
+int sys_statfs_usage(uint32_t *blocks, uint32_t *inodes);
 int sys_cd(char *path);
 int sys_mkdir(char *path);
 int sys_rmdir(char *path);

@@ -6,10 +6,27 @@
 
 ## 构建与启动
 
-- 执行 `make image` 生成包含 `shell` 与 `rwfile` 的 `1 GiB` 稀疏 QEMU 镜像（前 `512 MiB` 保留给内核、用户程序与 swap，后 `512 MiB` 预留给文件系统）。[构建配置](Makefile) · [镜像打包](tools/packimage.py) · [测试程序](test/test_project6)
+- 执行 `make image` 生成包含 `shell`、`rwfile`、`test_acore` 和 `test_unlink` 的 `1 GiB` 稀疏 QEMU 镜像（前 `512 MiB` 保留给内核、用户程序与 swap，后 `512 MiB` 预留给文件系统）。[构建配置](Makefile) · [镜像打包](tools/packimage.py) · [测试程序](test/test_project6)
 - 执行 `make run-smp` 重新打包镜像并启动双核 QEMU；测试重启持久化时，执行 `make run-smp-persist`（或单核 `make run-persist`）直接复用现有 `build/image`，避免重新打包覆盖磁盘数据。
 - 到 U-Boot 的 `=>` 提示符输入 `loadbootm`，看到 `root@UCAS_OS:` 即可进入 shell。
 - 主核初始化阶段在调用 `e1000_init()` 前检测 `E1000_ICR == 0xffffffffu` 以跳过无网卡环境的初始化，兼顾无网卡 QEMU 调试与实板网卡启动。[主核初始化](init/main.c)
+
+## A-core 回归测试
+
+在没有其他进程修改文件系统的空目录中执行 `exec test_acore`，也可用 `exec test_acore 5` 这样的命令单独运行第 1–6 项。测试只使用相对路径，正常结束后会清理测试文件。
+
+- T1、T3 检查跨块覆盖、相邻字节、零长度读写、权限、无效 fd 和偏移边界。读写各有独立偏移，`SEEK_CUR` 以最近一次成功读写或定位结束的位置为准。定位成功会同步两个偏移，失败时保持原位。可返回的最大偏移为 `INT32_MAX`。
+- T4 检查多级目录、`.`、`..` 及非空目录删除保护。
+- T2、T5、T6 分别检查反复创建删除、硬链接和 128 MiB 稀疏文件。每项通过现有 `statfs` 调用的计数模式取得操作前、分配后和删除后的块数与 inode 数，回收后必须恢复到各自的初始值。T5 还会通过一个硬链接写入并从另一个读回，`ls -l` 应显示同一 inode 的链接数从 3 降到 2 再降到 1。
+- 将 [test_acore.c](test/test_project6/test_acore.c) 移植到只有打印式 `sys_statfs()` 的环境时，不需要额外的系统调用。分别运行第 2、5、6 项，人工比较 `Before` 和 `After` 两组统计。
+
+inode 的时间字段使用内核 tick，创建时初始化，文件成功写入和目录项增删会更新对应的 `mtime`。不同启动周期的 tick 不可直接比较。
+
+## 文件删除与进程退出
+
+同一进程的线程共享 fd。删除最后一个硬链接后，原文件名立即失效，已打开的 fd 仍可读写。最后一个 fd 关闭时，内核回收 inode、数据块和间接索引块。进程正常退出或被 `kill` 时会自动关闭自己的 fd。断电重启后的孤立 inode 恢复尚未实现。
+
+在双核 QEMU 的空闲文件系统中，依次执行 `statfs`、`exec test_unlink`、`statfs`。运行前确保当前目录没有 `p6_unlink`，且其他进程未占用 fd。[专项测试](test/test_project6/test_unlink.c) 会检查同名文件重建、跨进程访问、线程共享、退出和跨核终止，并验证全部 32 个 fd 槽位都能再次分配。正常结束时会打印 `ALL UNLINK TESTS PASSED` 并删除测试目录。在空根目录下，两次统计的已用块数和 inode 数应相同。
 
 ## 初始骨架与系统调用规划
 
