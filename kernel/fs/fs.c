@@ -14,6 +14,8 @@ static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static fdesc_t fdesc_array[NUM_FDESCS];
 static uint8_t data_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
+static uint8_t ind1_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
+static uint8_t ind2_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 
 static int fs_read_block(uint32_t block_no,void *buf){
     if (block_no >= FS_TOTAL_BLOCKS){
@@ -168,14 +170,141 @@ static int free_inode(uint32_t ino)
     return 0;
 }
 
-static uint32_t inode_get_block(inode_t *inode,uint32_t bidx,int create){
-    if (bidx >= FS_DIRECT_BLOCKS) return 0;
-    if (inode->direct[bidx]==0 && create!=0){
-        inode->direct[bidx]=alloc_block();
-        inode->allocated_blocks++;
-        
+static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
+{
+    const uint32_t ind1_limit = FS_DIRECT_BLOCKS + FS_PTRS_PER_BLOCK;
+    const uint32_t ind2_limit = ind1_limit + FS_PTRS_PER_BLOCK * FS_PTRS_PER_BLOCK;
+
+    if (bidx < FS_DIRECT_BLOCKS) {
+        if (inode->direct[bidx] == 0 && create != 0) {
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            inode->direct[bidx] = blk;
+            inode->allocated_blocks++;
+        }
+        return inode->direct[bidx];
     }
-    return inode->direct[bidx];
+
+    if (bidx < ind1_limit) {
+        if (inode->indirect1 == 0) {
+            if (create == 0) {
+                return 0;
+            }
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            inode->indirect1 = blk;
+            inode->allocated_blocks++;
+        }
+
+        fs_read_block(inode->indirect1, ind1_buf);
+        uint32_t *ptrs = (uint32_t *)ind1_buf;
+        uint32_t idx1 = bidx - FS_DIRECT_BLOCKS;
+        if (ptrs[idx1] == 0 && create != 0) {
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            ptrs[idx1] = blk;
+            inode->allocated_blocks++;
+            fs_write_block(inode->indirect1, ind1_buf);
+        }
+        return ptrs[idx1];
+    }
+
+    if (bidx < ind2_limit) {
+        uint32_t rem = bidx - ind1_limit;
+        uint32_t l1 = rem / FS_PTRS_PER_BLOCK;
+        uint32_t l2 = rem % FS_PTRS_PER_BLOCK;
+
+        if (inode->indirect2 == 0) {
+            if (create == 0) {
+                return 0;
+            }
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            inode->indirect2 = blk;
+            inode->allocated_blocks++;
+        }
+
+        fs_read_block(inode->indirect2, ind1_buf);
+        uint32_t *ptrs1 = (uint32_t *)ind1_buf;
+        if (ptrs1[l1] == 0) {
+            if (create == 0) {
+                return 0;
+            }
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            ptrs1[l1] = blk;
+            inode->allocated_blocks++;
+            fs_write_block(inode->indirect2, ind1_buf);
+        }
+        uint32_t leaf_blk = ptrs1[l1];
+
+        fs_read_block(leaf_blk, ind2_buf);
+        uint32_t *ptrs2 = (uint32_t *)ind2_buf;
+        if (ptrs2[l2] == 0 && create != 0) {
+            uint32_t blk = alloc_block();
+            if (blk == 0) {
+                return 0;
+            }
+            ptrs2[l2] = blk;
+            inode->allocated_blocks++;
+            fs_write_block(leaf_blk, ind2_buf);
+        }
+        return ptrs2[l2];
+    }
+
+    return 0;
+}
+
+static void inode_free_all_blocks(inode_t *inode){
+    for (int i=0;i<FS_DIRECT_BLOCKS;i++){
+        if (inode->direct[i]!=0){
+            free_block(inode->direct[i]);
+            inode->direct[i]=0;
+        }
+    }
+    if (inode->indirect1!=0){
+        fs_read_block(inode->indirect1,ind1_buf);
+        uint32_t *ptrs1 = (uint32_t *)ind1_buf;
+        for (int i=0;i<FS_PTRS_PER_BLOCK;i++){
+            if (ptrs1[i]!=0){
+                free_block(ptrs1[i]);
+            }
+        }
+        free_block(inode->indirect1);
+        inode->indirect1=0;
+    }
+
+    if (inode->indirect2!=0){
+        fs_read_block(inode->indirect2,ind1_buf);
+        uint32_t *ptrs1 = (uint32_t *)ind1_buf;
+        for (int l1=0;l1<FS_PTRS_PER_BLOCK;l1++){
+            if (ptrs1[l1]!=0){
+                fs_read_block(ptrs1[l1],ind2_buf);
+                uint32_t *ptrs2 = (uint32_t *)ind2_buf;
+                for (int l2=0;l2<FS_PTRS_PER_BLOCK;l2++){
+                    if (ptrs2[l2]!=0){
+                        free_block(ptrs2[l2]);
+                    }
+                }
+                free_block(ptrs1[l1]);
+            }
+        }
+        free_block(inode->indirect2);
+        inode->indirect2=0;
+    }
+    inode->allocated_blocks=0;
+    inode->size=0;
+
 }
 
 static int dir_lookup(const inode_t *dir_inode,const char *name,dentry_t *out){
@@ -965,24 +1094,121 @@ int do_fclose(int fd)
 
 int do_ln(char *src_path, char *dst_path)
 {
-    /* TODO: [P6-A-core] create hard link */
-    (void)src_path;
-    (void)dst_path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t src_ino;
+    uint32_t dst_parent_ino;
+    char leaf_name[FS_MAX_NAME_LEN];
+    inode_t src_inode;
+    inode_t dst_parent;
+
+    if (path_lookup(src_path, &src_ino) < 0) {
+        return -1;
+    }
+    if (read_inode(src_ino, &src_inode) < 0 || src_inode.type != INODE_FILE) {
+        return -1;
+    }
+    if (path_resolve_parent(dst_path, &dst_parent_ino, leaf_name) < 0) {
+        return -1;
+    }
+    if (strcmp(leaf_name, ".") == 0 || strcmp(leaf_name, "..") == 0) {
+        return -1;
+    }
+    if (read_inode(dst_parent_ino, &dst_parent) < 0 || dst_parent.type != INODE_DIR) {
+        return -1;
+    }
+    dentry_t tmp;
+    if (dir_lookup(&dst_parent, leaf_name, &tmp) == 0) {
+        return -1;
+    }
+    if (dir_add_entry(&dst_parent, leaf_name, src_ino, INODE_FILE) < 0) {
+        return -1;
+    }
+    src_inode.nlinks++;
+    write_inode(src_ino, &src_inode);
+    return 0;
 }
 
 int do_rm(char *path)
 {
     /* TODO: [P6-A-core] unlink file and free resources when nlinks == 0 */
-    (void)path;
-    return -1;
+    if (!fs_mounted) {
+        return -1;
+    }
+
+    uint32_t parent_ino;
+    char leaf_name[FS_MAX_NAME_LEN];
+    if (path_resolve_parent(path, &parent_ino, leaf_name) < 0) {
+        return -1;
+    }
+    if (strcmp(leaf_name, ".") == 0 || strcmp(leaf_name, "..") == 0) {
+        return -1;
+    }
+
+    inode_t parent;
+    if (read_inode(parent_ino, &parent) < 0 || parent.type != INODE_DIR) {
+        return -1;
+    }
+
+    dentry_t child_d;
+    if (dir_lookup(&parent, leaf_name, &child_d) < 0) {
+        return -1;
+    }
+
+    uint32_t target_ino = child_d.ino;
+    if (target_ino == FS_ROOT_INO || target_ino == cwd_ino) {
+        return -1;
+    }
+
+    inode_t child;
+    if (read_inode(target_ino, &child) < 0 || child.type != INODE_FILE) {
+        return -1;
+    }
+
+    if (dir_remove_entry(&parent, leaf_name) < 0) {
+        return -1;
+    }
+    child.nlinks--;
+    write_inode(parent_ino, &parent);
+
+    if (child.nlinks>0){
+        write_inode(target_ino,&child);
+    }
+    else if (child.nlinks==0){
+        inode_free_all_blocks(&child);
+        free_inode(target_ino);
+    }
+
+    return 0;
+
 }
 
 int do_lseek(int fd, int offset, int whence)
 {
-    /* TODO: [P6-A-core] reposition file offset */
-    (void)fd;
-    (void)offset;
-    (void)whence;
-    return -1;
+    if (!fs_mounted || fd < 0 || fd >= (int)NUM_FDESCS) {
+        return -1;
+    }
+    fdesc_t *fdesc = &fdesc_array[fd];
+    if (fdesc->valid != 1) {
+        return -1;
+    }
+    if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) {
+        return -1;
+    }
+
+    inode_t target;
+    if (read_inode(fdesc->ino, &target) < 0) {
+        return -1;
+    }
+
+    int64_t new_pos = (whence == SEEK_SET) ? (int64_t)offset :
+                      (whence == SEEK_CUR) ? (int64_t)((fdesc->mode == O_WRONLY) ? fdesc->w_pos : fdesc->r_pos) + offset :
+                                             (int64_t)target.size + offset;
+    if (new_pos < 0) {
+        return -1;
+    }
+    fdesc->r_pos = fdesc->w_pos = (uint64_t)new_pos;
+    return (int)new_pos;
 }

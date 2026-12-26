@@ -57,6 +57,8 @@ static void handle_rmdir(int token_count,char *tokens[]);
 static void handle_ls(int token_count,char *tokens[]);
 static void handle_cat(int token_count,char *tokens[]);
 static void handle_touch(int token_count,char *tokens[]);
+static void handle_ln(int token_count,char *tokens[]);
+static void handle_rm(int token_count,char *tokens[]);
 
 static void handle_bam(int argc, char **argv)
 {
@@ -85,7 +87,9 @@ static const command_t commands[] = {
     {"rmdir",handle_rmdir},
     {"ls",handle_ls},
     {"touch",handle_touch},
-    {"cat",handle_cat}
+    {"cat",handle_cat},
+    {"ln",handle_ln},
+    {"rm",handle_rm}
 };
 
 #define COMMAND_COUNT (sizeof(commands)/sizeof(commands[0]))
@@ -347,6 +351,28 @@ static void handle_cat(int token_count, char *tokens[]){
     int ret = sys_cat(tokens[1]);
     if (ret < 0){
         printf("cat failed\n");
+    }
+}
+
+static void handle_ln(int token_count, char *tokens[]){
+    if (token_count != 3){
+        printf("Usage: ln <src> <dst>\n");
+        return;
+    }
+    int ret = sys_ln(tokens[1], tokens[2]);
+    if (ret < 0){
+        printf("ln failed\n");
+    }
+}
+
+static void handle_rm(int token_count, char *tokens[]){
+    if (token_count != 2){
+        printf("Usage: rm <path>\n");
+        return;
+    }
+    int ret = sys_rm(tokens[1]);
+    if (ret < 0){
+        printf("rm failed\n");
     }
 }
 
