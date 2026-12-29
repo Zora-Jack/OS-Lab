@@ -108,7 +108,18 @@ static ptr_t kernMemCurr = FREEMEM_KERNEL;
 ptr_t allocPage(int numPage)
 {
     // align PAGE_SIZE
+    if (numPage <= 0){
+        return 0;
+    }
     ptr_t ret = ROUND(kernMemCurr, PAGE_SIZE);
+    if (ret >= KERNEL_DIRECT_MAP_END){
+        return 0;
+    }
+
+    if ((uint64_t)numPage > (KERNEL_DIRECT_MAP_END-ret)/PAGE_SIZE){
+        return 0;
+    }
+    
     kernMemCurr = ret + numPage * PAGE_SIZE;
     return ret;
 }

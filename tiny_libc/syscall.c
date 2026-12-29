@@ -335,6 +335,11 @@ int sys_statfs(void)
     return (int)invoke_syscall(SYSCALL_FS_STATFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+int sys_cache_stats(int reset)
+{
+    return (int)invoke_syscall(SYSCALL_FS_STATFS, reset ? 3 : 2, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
 int sys_statfs_usage(uint32_t *blocks, uint32_t *inodes)
 {
     if (!blocks || !inodes) {

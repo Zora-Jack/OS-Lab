@@ -3,14 +3,48 @@
 #include <os/sched.h>
 #include <os/string.h>
 #include <os/time.h>
+#include <os/mm.h>
 #include <printk.h>
 
 #define BITS_PER_BLOCK (FS_BLOCK_SIZE * 8U)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define FS_CACHE_PAGES 2048U
+
+_Static_assert(FS_BLOCK_SIZE == PAGE_SIZE,
+               "FS block size must equal page size");
+
+_Static_assert(FS_CACHE_PAGES <= UINT16_MAX,
+               "Cache slot must fit into uint16_t");
+
+
+typedef struct fs_cache_entry
+{
+    uint32_t block_no;
+    uint16_t valid;
+    uint16_t dirty;
+}fs_cache_entry_t;
+
+typedef struct fs_cache_pool
+{
+    uint8_t data[FS_CACHE_PAGES][FS_BLOCK_SIZE];
+    /* 文件系统块号 -> 缓存槽位编号 + 1 */
+    uint16_t block_to_slot[FS_TOTAL_BLOCKS];
+    /* 缓存页描述符 */
+    fs_cache_entry_t entries[FS_CACHE_PAGES];
+}fs_cache_pool_t;
 
 static superblock_t sb;
 static int fs_mounted = 0;
 static uint32_t cwd_ino = 0;
+static fs_cache_pool_t *cache_pool = NULL;
+static uint32_t cache_used = 0;
+
+/* Page cache statistics */
+static uint64_t cache_read_hits = 0;
+static uint64_t cache_read_misses = 0;
+
+static uint64_t disk_read_count = 0;
+static uint64_t disk_write_count = 0;
 
 static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
@@ -19,21 +53,229 @@ static uint8_t data_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t ind1_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t ind2_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 
-static int fs_read_block(uint32_t block_no,void *buf){
-    if (block_no >= FS_TOTAL_BLOCKS){
+static int disk_read_block(uint32_t block_no,void *buf){
+    if (block_no >= FS_TOTAL_BLOCKS || buf==NULL){
         return -1;
     }
     uint32_t sector = FS_START_SECTOR + block_no*FS_SECTOR_PER_BLOCK;
-    bios_sd_read((unsigned)kva2pa((uintptr_t)buf),FS_SECTOR_PER_BLOCK,sector);
+    disk_read_count++;
+    int ret = bios_sd_read((unsigned)kva2pa((uintptr_t)buf),FS_SECTOR_PER_BLOCK,sector);
+    if (ret != 0) {
+        printk("[FS] SD read failed: block=%u sector=%u rc=%d\n", block_no, sector, ret);
+        return -1;
+    }
     return 0;
 }
 
-static int fs_write_block(uint32_t block_no,const void *buf){
-    if (block_no >= FS_TOTAL_BLOCKS){
+static int disk_write_block(uint32_t block_no,const void *buf){
+    if (block_no >= FS_TOTAL_BLOCKS || buf==NULL){
         return -1;
     }
     uint32_t sector = FS_START_SECTOR + block_no*FS_SECTOR_PER_BLOCK;
-    bios_sd_write((unsigned)kva2pa((uintptr_t)buf),FS_SECTOR_PER_BLOCK,sector);
+    disk_write_count++;
+    int ret = bios_sd_write((unsigned)kva2pa((uintptr_t)buf),FS_SECTOR_PER_BLOCK,sector);
+    if (ret != 0) {
+        printk("[FS] SD write failed: block=%u sector=%u rc=%d\n", block_no, sector, ret);
+        return -1;
+    }
+    return 0;
+}
+
+/* A new measurement window must not discard cached blocks. */
+static void fs_cache_reset_stats(void)
+{
+    cache_read_hits = 0;
+    cache_read_misses = 0;
+    disk_read_count = 0;
+    disk_write_count = 0;
+}
+
+static void fs_cache_print_stats(void)
+{
+    uint64_t total = cache_read_hits + cache_read_misses;
+    uint64_t rate = total ? cache_read_hits * 100 / total : 0;
+    printk("[CACHE] pages=%u/%u hits=%lu misses=%lu hit_rate=%lu%%\n",
+           cache_used, FS_CACHE_PAGES, cache_read_hits, cache_read_misses, rate);
+    printk("[CACHE] disk reads=%lu writes=%lu\n", disk_read_count, disk_write_count);
+}
+
+static void fs_cache_reset(void)
+{
+    if (cache_pool == NULL){
+        return;
+    }
+
+    memset(cache_pool->block_to_slot, 0,
+           sizeof(cache_pool->block_to_slot));
+
+    memset(cache_pool->entries, 0,
+           sizeof(cache_pool->entries));
+
+    cache_used = 0;
+    fs_cache_reset_stats();
+}
+
+static int fs_cache_init(void)
+{
+    /* 避免重复申请缓存池 */
+    if (cache_pool != NULL){
+        return 0;
+    }
+
+    uint32_t pages =
+        (sizeof(fs_cache_pool_t) + PAGE_SIZE - 1)
+        / PAGE_SIZE;
+
+    ptr_t base = allocKernelPage((int)pages);
+
+    if (base == 0){
+        printk("[CACHE] Failed to allocate cache pool.\n");
+        return -1;
+    }
+
+    cache_pool = (fs_cache_pool_t *)base;
+
+    fs_cache_reset();
+
+    printk("[CACHE] Page cache initialized.\n");
+
+    printk("[CACHE] Pool base: 0x%lx\n",
+           (unsigned long)base);
+
+    printk("[CACHE] Cache pages: %u\n",
+           FS_CACHE_PAGES);
+
+    printk("[CACHE] Allocated pages: %u\n",
+           pages);
+
+    return 0;
+}
+
+
+static int fs_cache_lookup(uint32_t block_no)
+{
+    if (cache_pool == NULL ||
+        block_no >= FS_TOTAL_BLOCKS){
+
+        return -1;
+    }
+
+    uint16_t value =
+        cache_pool->block_to_slot[block_no];
+
+    if (value == 0){
+        return -1;
+    }
+
+    uint32_t slot = value - 1;
+
+    if (slot >= FS_CACHE_PAGES){
+        return -1;
+    }
+
+    fs_cache_entry_t *entry =
+        &cache_pool->entries[slot];
+
+    if (!entry->valid ||
+        entry->block_no != block_no){
+
+        return -1;
+    }
+
+    return (int)slot;
+}
+
+static int fs_cache_insert(uint32_t block_no,
+                           const uint8_t *data)
+{
+    if (cache_pool == NULL ||
+        data == NULL ||
+        block_no >= FS_TOTAL_BLOCKS){
+
+        return -1;
+    }
+
+    /* 避免同一个磁盘块重复占用缓存页 */
+    int existing = fs_cache_lookup(block_no);
+
+    if (existing >= 0){
+        return existing;
+    }
+
+    /* 当前阶段不实现缓存替换 */
+    if (cache_used >= FS_CACHE_PAGES){
+        return -1;
+    }
+
+    uint32_t slot = cache_used;
+
+    fs_cache_entry_t *entry =
+        &cache_pool->entries[slot];
+
+    /* 先复制完整的数据块 */
+    memcpy(cache_pool->data[slot],
+           data,
+           FS_BLOCK_SIZE);
+
+    /* 再初始化描述符 */
+    entry->block_no = block_no;
+    entry->dirty = 0;
+    entry->valid = 1;
+
+    /* 最后建立索引 */
+    cache_pool->block_to_slot[block_no] =
+        (uint16_t)(slot + 1);
+
+    cache_used++;
+
+    return (int)slot;
+}
+
+/* 文件系统统一块读取入口 */
+static int fs_read_block(uint32_t block_no, void *buf)
+{
+    if (block_no >= FS_TOTAL_BLOCKS || buf==NULL){
+        printk("[FS] Invalid read: block=%u buf=0x%lx\n", block_no, (uintptr_t)buf);
+        return -1;
+    }
+    int slot = fs_cache_lookup(block_no);
+    if (slot>=0){
+        cache_read_hits++;
+        memcpy((uint8_t *)buf,cache_pool->data[slot],FS_BLOCK_SIZE);
+        return 0;
+    }
+
+    cache_read_misses++;
+
+    if (disk_read_block(block_no,buf) <0){
+        return -1;
+    }
+    if (cache_pool && cache_used < FS_CACHE_PAGES &&
+        fs_cache_insert(block_no, (const uint8_t *)buf) < 0) {
+        printk("[CACHE] Cannot cache block %u, using disk data\n", block_no);
+    }
+    return 0;
+}
+
+/* 文件系统统一块写入入口 */
+static int fs_write_block(uint32_t block_no,
+                          const void *buf)
+{
+    if (block_no >= FS_TOTAL_BLOCKS || buf == NULL){
+        printk("[FS] Invalid write: block=%u buf=0x%lx\n", block_no, (uintptr_t)buf);
+        return -1;
+    }
+    if (disk_write_block(block_no, buf) < 0){
+        return -1;
+    }
+    int slot = fs_cache_lookup(block_no);
+    if (slot >= 0){
+        memcpy(cache_pool->data[slot],
+            (const uint8_t *)buf,
+            FS_BLOCK_SIZE);
+
+        cache_pool->entries[slot].dirty = 0;
+    }
     return 0;
 }
 
@@ -58,16 +300,24 @@ static uint32_t calc_sb_checksum(const superblock_t *s){
     return checksum^0xffffffff;
 }
 
-static void fs_sync_superblock(void){
+static int fs_sync_superblock(void){
     sb.check_sum = calc_sb_checksum(&sb);
     memset(block_buf,0,FS_BLOCK_SIZE);
     memcpy(block_buf,(const uint8_t*)&sb,sizeof(sb));
-    fs_write_block(FS_SB_OFFSET,block_buf);
-    fs_write_block(FS_BACKUP_SB_OFFSET,block_buf);
+    if (fs_write_block(FS_SB_OFFSET, block_buf) < 0 ||
+        fs_write_block(FS_BACKUP_SB_OFFSET, block_buf) < 0) {
+        printk("[FS] Could not sync both superblocks\n");
+        return -1;
+    }
+    return 0;
 }
 
-static uint32_t alloc_block(void)
+static int free_block(uint32_t block_no);
+static int free_inode(uint32_t ino);
+
+static uint32_t alloc_block(const uint8_t *initial)
 {
+    static const uint8_t zero_block[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
     for (uint32_t block_num = 0; block_num < FS_BMAP_BLOCKS; block_num++) {
         uint32_t base = block_num * BITS_PER_BLOCK;
         uint32_t start = (base < FS_DATA_OFFSET) ? (FS_DATA_OFFSET - base) : 0;
@@ -75,20 +325,32 @@ static uint32_t alloc_block(void)
                            ? (FS_BACKUP_SB_OFFSET - base)
                            : BITS_PER_BLOCK;
 
-        fs_read_block(FS_BMAP_OFFSET + block_num, block_buf);
+        if (fs_read_block(FS_BMAP_OFFSET + block_num, block_buf) < 0) {
+            return 0;
+        }
         for (uint32_t bit = start; bit < end; bit++) {
             if (bitmap_test(block_buf, bit) == 0) {
                 uint32_t b = base + bit;
+                /* Do not publish an allocation if initialising the block fails. */
+                if (fs_write_block(b, initial ? initial : zero_block) < 0) {
+                    return 0;
+                }
                 bitmap_set(block_buf, bit);
-                fs_write_block(FS_BMAP_OFFSET + block_num, block_buf);
-                memset(block_buf, 0, FS_BLOCK_SIZE);
-                fs_write_block(b, block_buf);
+                if (fs_write_block(FS_BMAP_OFFSET + block_num, block_buf) < 0) {
+                    return 0;
+                }
                 sb.used_blocks++;
-                fs_sync_superblock();
+                if (fs_sync_superblock() < 0) {
+                    if (free_block(b) < 0) {
+                        printk("[FS] Failed to roll back block %u\n", b);
+                    }
+                    return 0;
+                }
                 return b;
             }
         }
     }
+    printk("[FS] No free data blocks\n");
     return 0;
 }
 
@@ -100,15 +362,18 @@ static int free_block(uint32_t block_no)
 
     uint32_t bit = block_no % BITS_PER_BLOCK;
     uint32_t block_num = block_no / BITS_PER_BLOCK;
-    fs_read_block(FS_BMAP_OFFSET + block_num, block_buf);
+    if (fs_read_block(FS_BMAP_OFFSET + block_num, block_buf) < 0) {
+        return -1;
+    }
     if (bitmap_test(block_buf, bit) == 0) {
         return -1;
     }
     bitmap_clear(block_buf, bit);
-    fs_write_block(FS_BMAP_OFFSET + block_num, block_buf);
+    if (fs_write_block(FS_BMAP_OFFSET + block_num, block_buf) < 0) {
+        return -1;
+    }
     sb.used_blocks--;
-    fs_sync_superblock();
-    return 0;
+    return fs_sync_superblock();
 }
 
 static int read_inode(uint32_t ino, inode_t *out)
@@ -118,7 +383,10 @@ static int read_inode(uint32_t ino, inode_t *out)
     }
     uint32_t block_num = ino / FS_INODES_PER_BLOCK;
     uint32_t block_offset = (ino % FS_INODES_PER_BLOCK) * FS_INODE_SIZE;
-    fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    if (fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf) < 0) {
+        printk("[FS] Cannot read inode %u\n", ino);
+        return -1;
+    }
     memcpy((uint8_t *)out, block_buf + block_offset, sizeof(inode_t));
     return 0;
 }
@@ -130,24 +398,40 @@ static int write_inode(uint32_t ino, const inode_t *in)
     }
     uint32_t block_num = ino / FS_INODES_PER_BLOCK;
     uint32_t block_offset = (ino % FS_INODES_PER_BLOCK) * FS_INODE_SIZE;
-    fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    if (fs_read_block(FS_ITABLE_OFFSET + block_num, block_buf) < 0) {
+        printk("[FS] Cannot read table for inode %u update\n", ino);
+        return -1;
+    }
     memcpy(block_buf + block_offset, (const uint8_t *)in, sizeof(inode_t));
-    fs_write_block(FS_ITABLE_OFFSET + block_num, block_buf);
+    if (fs_write_block(FS_ITABLE_OFFSET + block_num, block_buf) < 0) {
+        printk("[FS] Cannot write inode %u\n", ino);
+        return -1;
+    }
     return 0;
 }
 
 static int alloc_inode(void)
 {
-    fs_read_block(FS_IMAP_OFFSET, block_buf);
+    if (fs_read_block(FS_IMAP_OFFSET, block_buf) < 0) {
+        return -1;
+    }
     for (uint32_t ino = 1; ino < FS_NUM_INODES; ino++) {
         if (bitmap_test(block_buf, ino) == 0) {
             bitmap_set(block_buf, ino);
-            fs_write_block(FS_IMAP_OFFSET, block_buf);
+            if (fs_write_block(FS_IMAP_OFFSET, block_buf) < 0) {
+                return -1;
+            }
             sb.used_inodes++;
-            fs_sync_superblock();
+            if (fs_sync_superblock() < 0) {
+                if (free_inode(ino) < 0) {
+                    printk("[FS] Failed to roll back inode %u\n", ino);
+                }
+                return -1;
+            }
             return (int)ino;
         }
     }
+    printk("[FS] No free inodes\n");
     return -1;
 }
 
@@ -156,20 +440,22 @@ static int free_inode(uint32_t ino)
     if (ino == FS_ROOT_INO || ino >= FS_NUM_INODES) {
         return -1;
     }
-    fs_read_block(FS_IMAP_OFFSET, block_buf);
+    if (fs_read_block(FS_IMAP_OFFSET, block_buf) < 0) {
+        return -1;
+    }
     if (bitmap_test(block_buf, ino) == 0) {
         return -1;
     }
     bitmap_clear(block_buf, ino);
-    fs_write_block(FS_IMAP_OFFSET, block_buf);
+    if (fs_write_block(FS_IMAP_OFFSET, block_buf) < 0) {
+        return -1;
+    }
 
     inode_t empty_inode;
     memset(&empty_inode, 0, sizeof(empty_inode));
-    write_inode(ino, &empty_inode);
-
     sb.used_inodes--;
-    fs_sync_superblock();
-    return 0;
+    int cleared = write_inode(ino, &empty_inode);
+    return fs_sync_superblock() < 0 ? -1 : cleared;
 }
 
 static void init_inode_times(inode_t *inode)
@@ -177,16 +463,19 @@ static void init_inode_times(inode_t *inode)
     inode->ctime = inode->mtime = inode->atime = get_ticks();
 }
 
-static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
+/* NULL only looks up. A full initial block lets us write before linking a new block.
+ * Return a positive block number, zero for a hole, or -1 on error. */
+static int inode_get_block(inode_t *inode, uint32_t bidx, const uint8_t *initial)
 {
+    bool create = initial != NULL;
     const uint32_t ind1_limit = FS_DIRECT_BLOCKS + FS_PTRS_PER_BLOCK;
     const uint32_t ind2_limit = ind1_limit + FS_PTRS_PER_BLOCK * FS_PTRS_PER_BLOCK;
 
     if (bidx < FS_DIRECT_BLOCKS) {
         if (inode->direct[bidx] == 0 && create != 0) {
-            uint32_t blk = alloc_block();
+            uint32_t blk = alloc_block(initial);
             if (blk == 0) {
-                return 0;
+                return -1;
             }
             inode->direct[bidx] = blk;
             inode->allocated_blocks++;
@@ -195,7 +484,7 @@ static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
     }
 
     if (bidx >= ind2_limit) {
-        return 0;
+        return -1;
     }
 
     /* The leaf index is referenced either by the inode or by a double-indirect root. */
@@ -205,7 +494,9 @@ static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
     if (two_levels) {
         uint32_t rem = bidx - ind1_limit;
         if (inode->indirect2 != 0) {
-            fs_read_block(inode->indirect2, ind1_buf);
+            if (fs_read_block(inode->indirect2, ind1_buf) < 0) {
+                return -1;
+            }
         } else if (create) {
             memset(ind1_buf, 0, FS_BLOCK_SIZE);
         } else {
@@ -215,7 +506,9 @@ static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
         index = rem % FS_PTRS_PER_BLOCK;
     }
     if (*leaf != 0) {
-        fs_read_block(*leaf, ind2_buf);
+        if (fs_read_block(*leaf, ind2_buf) < 0) {
+            return -1;
+        }
     } else if (create) {
         memset(ind2_buf, 0, FS_BLOCK_SIZE);
     } else {
@@ -232,75 +525,88 @@ static uint32_t inode_get_block(inode_t *inode, uint32_t bidx, int create)
     uint32_t needed = 1 + new_leaf + new_root;
     uint32_t blocks[3];
     for (uint32_t i = 0; i < needed; i++) {
-        blocks[i] = alloc_block();
+        blocks[i] = alloc_block(i == 0 ? initial : NULL);
         if (blocks[i] == 0) {
             while (i > 0) {
                 free_block(blocks[--i]);
             }
-            return 0;
+            return -1;
         }
+    }
+    entries[index] = blocks[0];
+    if (fs_write_block(new_leaf ? blocks[1] : *leaf, ind2_buf) < 0) {
+        goto rollback;
     }
     if (new_leaf) {
         *leaf = blocks[1];
     }
-    entries[index] = blocks[0];
-    fs_write_block(*leaf, ind2_buf);
     if (two_levels && new_leaf) {
+        if (fs_write_block(new_root ? blocks[2] : inode->indirect2, ind1_buf) < 0) {
+            goto rollback;
+        }
         if (new_root) {
             inode->indirect2 = blocks[2];
         }
-        fs_write_block(inode->indirect2, ind1_buf);
     }
     inode->allocated_blocks += needed;
     return blocks[0];
+
+rollback:
+    while (needed > 0) {
+        free_block(blocks[--needed]);
+    }
+    return -1;
 }
 
-static void inode_free_all_blocks(inode_t *inode){
+static int inode_free_all_blocks(inode_t *inode){
     for (int i=0;i<FS_DIRECT_BLOCKS;i++){
         if (inode->direct[i]!=0){
-            free_block(inode->direct[i]);
+            if (free_block(inode->direct[i]) < 0) return -1;
             inode->direct[i]=0;
         }
     }
     if (inode->indirect1!=0){
-        fs_read_block(inode->indirect1,ind1_buf);
+        if (fs_read_block(inode->indirect1, ind1_buf) < 0) return -1;
         uint32_t *ptrs1 = (uint32_t *)ind1_buf;
         for (int i=0;i<FS_PTRS_PER_BLOCK;i++){
             if (ptrs1[i]!=0){
-                free_block(ptrs1[i]);
+                if (free_block(ptrs1[i]) < 0) return -1;
             }
         }
-        free_block(inode->indirect1);
+        if (free_block(inode->indirect1) < 0) return -1;
         inode->indirect1=0;
     }
 
     if (inode->indirect2!=0){
-        fs_read_block(inode->indirect2,ind1_buf);
+        if (fs_read_block(inode->indirect2, ind1_buf) < 0) return -1;
         uint32_t *ptrs1 = (uint32_t *)ind1_buf;
         for (int l1=0;l1<FS_PTRS_PER_BLOCK;l1++){
             if (ptrs1[l1]!=0){
-                fs_read_block(ptrs1[l1],ind2_buf);
+                if (fs_read_block(ptrs1[l1], ind2_buf) < 0) return -1;
                 uint32_t *ptrs2 = (uint32_t *)ind2_buf;
                 for (int l2=0;l2<FS_PTRS_PER_BLOCK;l2++){
                     if (ptrs2[l2]!=0){
-                        free_block(ptrs2[l2]);
+                        if (free_block(ptrs2[l2]) < 0) return -1;
                     }
                 }
-                free_block(ptrs1[l1]);
+                if (free_block(ptrs1[l1]) < 0) return -1;
             }
         }
-        free_block(inode->indirect2);
+        if (free_block(inode->indirect2) < 0) return -1;
         inode->indirect2=0;
     }
     inode->allocated_blocks=0;
     inode->size=0;
-
+    return 0;
 }
+
+/* Only a completed lookup can establish that a new name is available. */
+enum { DIR_NOT_FOUND = 1 };
 
 static int dir_lookup(const inode_t *dir_inode,const char *name,dentry_t *out){
     for (int bidx=0;bidx<FS_DIRECT_BLOCKS;bidx++){
         if (dir_inode->direct[bidx]!=0){
-            fs_read_block(dir_inode->direct[bidx],dir_buf);
+            if (fs_read_block(dir_inode->direct[bidx], dir_buf) < 0) return -1;
             dentry_t *entries = (dentry_t *)dir_buf;
             for (int i=0;i<FS_DENTRIES_PER_BLOCK;i++){
                 if (entries[i].valid==1 && strcmp(entries[i].name,name)==0){
@@ -310,7 +616,7 @@ static int dir_lookup(const inode_t *dir_inode,const char *name,dentry_t *out){
             }
         }
     }
-    return -1;
+    return DIR_NOT_FOUND;
 }
 
 static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_ino,
@@ -321,14 +627,14 @@ static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_in
     }
     for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
         uint32_t blk = dir_inode->direct[bidx];
+        bool extended = blk == 0;
         if (blk != 0) {
-            fs_read_block(blk, dir_buf);
+            if (fs_read_block(blk, dir_buf) < 0) return -1;
         } else {
-            blk = inode_get_block(dir_inode, bidx, 1);
-            if (blk == 0) {
-                return -1;  /* Allocation failed. Block zero is the superblock. */
-            }
             memset(dir_buf, 0, FS_BLOCK_SIZE);
+            int allocated = inode_get_block(dir_inode, bidx, dir_buf);
+            if (allocated <= 0) return -1;
+            blk = (uint32_t)allocated;
         }
 
         dentry_t *entries = (dentry_t *)dir_buf;
@@ -345,8 +651,20 @@ static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_in
                 dir_inode->nlinks++;  /* Child's ".." entry. */
             }
             dir_inode->mtime = get_ticks();
-            fs_write_block(blk, dir_buf);
-            return write_inode(dir_inode->ino, dir_inode);
+            if (fs_write_block(blk, dir_buf) < 0) {
+                if (extended) free_block(blk);
+                return -1;
+            }
+            if (write_inode(dir_inode->ino, dir_inode) < 0) {
+                /* Do not leave a name pointing to an inode the caller will free. */
+                entries[i].valid = 0;
+                int rc = extended ? free_block(blk) : fs_write_block(blk, dir_buf);
+                if (rc < 0) {
+                    printk("[FS] Failed to roll back directory inode %u\n", dir_inode->ino);
+                }
+                return -1;
+            }
+            return 0;
         }
     }
     return -1;
@@ -359,7 +677,7 @@ static int dir_remove_entry(inode_t *dir_inode, const char *name)
         if (!blk) {
             continue;
         }
-        fs_read_block(blk, dir_buf);
+        if (fs_read_block(blk, dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         dentry_t *match = NULL;
         uint32_t used = 0;
@@ -386,12 +704,19 @@ static int dir_remove_entry(inode_t *dir_inode, const char *name)
             }
             dir_inode->direct[FS_DIRECT_BLOCKS - 1] = 0;
             dir_inode->allocated_blocks--;
-            write_inode(dir_inode->ino, dir_inode);
+            if (write_inode(dir_inode->ino, dir_inode) < 0) return -1;
             return free_block(blk);
         }
         match->valid = 0;
-        fs_write_block(blk, dir_buf);
-        return write_inode(dir_inode->ino, dir_inode);
+        if (fs_write_block(blk, dir_buf) < 0) return -1;
+        if (write_inode(dir_inode->ino, dir_inode) < 0) {
+            match->valid = 1;
+            if (fs_write_block(blk, dir_buf) < 0) {
+                printk("[FS] Failed to restore directory inode %u\n", dir_inode->ino);
+            }
+            return -1;
+        }
+        return 0;
     }
     return -1;
 }
@@ -429,7 +754,7 @@ static int path_lookup(const char *path, uint32_t *out_ino)
         }
 
         dentry_t ent;
-        if (dir_lookup(&cur_inode, comp, &ent) < 0) {
+        if (dir_lookup(&cur_inode, comp, &ent) != 0) {
             return -1;
         }
         cur_ino = ent.ino;
@@ -491,17 +816,35 @@ static int path_resolve_parent(const char *path, uint32_t *parent_ino, char *lea
 
 int init_fs(void)
 {
-    fs_read_block(FS_SB_OFFSET, block_buf);
-    memcpy((uint8_t *)&sb, block_buf, sizeof(superblock_t));
+
+    if (fs_cache_init() < 0){
+        printk("[FS] Cache initialization failed.\n");
+        return -1;
+    }
+    if (fs_read_block(FS_SB_OFFSET, block_buf) < 0){
+        printk("[FS] Failed to read primary superblock.\n");
+        return -1;
+    }
+
+    memcpy((uint8_t *)&sb,
+        block_buf,
+        sizeof(superblock_t));
     if (sb.magic != FS_MAGIC || sb.check_sum != calc_sb_checksum(&sb)) {
-        fs_read_block(FS_BACKUP_SB_OFFSET, block_buf);
-        memcpy((uint8_t *)&sb, block_buf, sizeof(superblock_t));
+        if (fs_read_block(FS_BACKUP_SB_OFFSET, block_buf) < 0){
+            printk("[FS] Failed to read backup superblock.\n");
+            return -1;
+        }
+
+        memcpy((uint8_t *)&sb,
+            block_buf,
+            sizeof(superblock_t));
         if (sb.magic != FS_MAGIC || sb.check_sum != calc_sb_checksum(&sb)) {
-            do_mkfs();
-            return 0;
+            return do_mkfs();
         } else {
-            fs_write_block(FS_SB_OFFSET, block_buf);
-            printk("[FS] Recovered primary superblock from backup.\n");
+            if (fs_write_block(FS_SB_OFFSET, block_buf) < 0){
+                printk("[FS] Failed to restore primary superblock.\n");
+                return -1;
+            }
         }
     }
     memset(fdesc_array, 0, sizeof(fdesc_array));
@@ -515,6 +858,13 @@ int init_fs(void)
 
 int do_mkfs(void)
 {
+
+    if (fs_cache_init() < 0){
+        return -1;
+    }
+
+    fs_mounted = 0;
+    fs_cache_reset();
     const uint32_t bits_per_block = FS_BLOCK_SIZE * 8U;
 
     printk("[FS] Start initialize filesystem!\n");
@@ -563,24 +913,24 @@ int do_mkfs(void)
     for (uint32_t b = 0; b <= FS_DATA_OFFSET; b++) {
         bitmap_set(block_buf, b);
     }
-    fs_write_block(FS_BMAP_OFFSET + 0, block_buf);
+    if (fs_write_block(FS_BMAP_OFFSET, block_buf) < 0) goto failed;
 
     /* 2.2 第 1、2 块（磁盘块 2、3）：全空闲，整块写 0 */
     memset(block_buf, 0, FS_BLOCK_SIZE);
     for (uint32_t i = 1; i < FS_BMAP_BLOCKS - 1; i++) {
-        fs_write_block(FS_BMAP_OFFSET + i, block_buf);
+        if (fs_write_block(FS_BMAP_OFFSET + i, block_buf) < 0) goto failed;
     }
 
     /* 2.3 第 3 块（磁盘块 4）：仅标记末尾备份 superblock（取块内相对 bit 序号） */
     memset(block_buf, 0, FS_BLOCK_SIZE);
     bitmap_set(block_buf, FS_BACKUP_SB_OFFSET % bits_per_block);
-    fs_write_block(FS_BMAP_OFFSET + FS_BMAP_BLOCKS - 1, block_buf);
+    if (fs_write_block(FS_BMAP_OFFSET + FS_BMAP_BLOCKS - 1, block_buf) < 0) goto failed;
 
     /* 3. 初始化 inode bitmap（磁盘块 5）：仅标记根目录 inode #0 已用 */
     printk("[FS] Setting inode-map...\n");
     memset(block_buf, 0, FS_BLOCK_SIZE);
     bitmap_set(block_buf, FS_ROOT_INO);
-    fs_write_block(FS_IMAP_OFFSET, block_buf);
+    if (fs_write_block(FS_IMAP_OFFSET, block_buf) < 0) goto failed;
 
     /* 4. 初始化 inode table（磁盘块 6 ~ 517）：首块写入根目录 inode #0，其余清零 */
     printk("[FS] Setting inode...\n");
@@ -596,11 +946,11 @@ int do_mkfs(void)
 
     memset(block_buf, 0, FS_BLOCK_SIZE);
     memcpy(block_buf, (const uint8_t *)&root_inode, sizeof(root_inode));
-    fs_write_block(FS_ITABLE_OFFSET, block_buf);
+    if (fs_write_block(FS_ITABLE_OFFSET, block_buf) < 0) goto failed;
 
     memset(block_buf, 0, FS_BLOCK_SIZE);
     for (uint32_t i = 1; i < FS_ITABLE_BLOCKS; i++) {
-        fs_write_block(FS_ITABLE_OFFSET + i, block_buf);
+        if (fs_write_block(FS_ITABLE_OFFSET + i, block_buf) < 0) goto failed;
     }
 
     /* 5. 初始化根目录数据块（磁盘块 518）：写入 "." 和 ".." 目录项 */
@@ -615,39 +965,53 @@ int do_mkfs(void)
     entries[1].ino = FS_ROOT_INO;
     entries[1].type = INODE_DIR;
     entries[1].valid = 1;
-    fs_write_block(FS_DATA_OFFSET, block_buf);
+    if (fs_write_block(FS_DATA_OFFSET, block_buf) < 0) goto failed;
 
     /* 6. 最后落盘主/备 superblock，避免中途异常留下有魔数但元数据不全的脏盘 */
-    memset(block_buf, 0, FS_BLOCK_SIZE);
-    memcpy(block_buf, (const uint8_t *)&sb, sizeof(sb));
-    fs_write_block(FS_SB_OFFSET, block_buf);
-    fs_write_block(FS_BACKUP_SB_OFFSET, block_buf);
+    if (fs_sync_superblock() < 0) goto failed;
 
     memset(fdesc_array, 0, sizeof(fdesc_array));
     cwd_ino = FS_ROOT_INO;
     fs_mounted = 1;
     printk("[FS] Initialize filesystem finished!\n");
     return 0;
+
+failed:
+    printk("[FS] mkfs interrupted by I/O error, filesystem not mounted\n");
+    return -1;
 }
 
 
-long do_statfs(int usage_only)
+long do_statfs(int mode)
 {
     if (!fs_mounted) {
         printk("[FS] Error: filesystem is not mounted.\n");
         return -1;
     }
 
+    /* Cache-only queries must not count a superblock read of their own. */
+    if (mode == 2) {
+        fs_cache_print_stats();
+        return 0;
+    }
+    if (mode == 3) {
+        fs_cache_reset_stats();
+        return 0;
+    }
+
     superblock_t disk_sb;
-    fs_read_block(FS_SB_OFFSET, block_buf);
+    if (fs_read_block(FS_SB_OFFSET, block_buf) < 0) {
+        printk("[FS] statfs could not read the superblock\n");
+        return -1;
+    }
     memcpy((uint8_t *)&disk_sb, block_buf, sizeof(superblock_t));
     if (disk_sb.magic != FS_MAGIC || disk_sb.check_sum != calc_sb_checksum(&disk_sb)) {
-        printk("[FS] Error: invalid superblock on disk.\n");
+        printk("[FS] Error: invalid superblock or checksum.\n");
         return -1;
     }
 
     /* One RV64 result gives callers both counters from the same snapshot. */
-    if (usage_only == 1) {
+    if (mode == 1) {
         return ((uint64_t)disk_sb.used_blocks << 32) | disk_sb.used_inodes;
     }
     printk("magic : 0x%x\n", disk_sb.magic);
@@ -669,23 +1033,25 @@ long do_statfs(int usage_only)
            disk_sb.backup_sb_offset);
     printk("block size : %uB, inode entry size : %uB, dir entry size : %uB\n",
            disk_sb.block_size, disk_sb.inode_size, disk_sb.dentry_size);
+    fs_cache_print_stats();
     return 0;
 }
 
-static void ls_print_entry(const dentry_t *ent, int option)
+static int ls_print_entry(const dentry_t *ent, int option)
 {
     if (option == 0) {
         printk("%s  ", ent->name);
-        return;
+        return 0;
     }
 
     inode_t child;
     if (read_inode(ent->ino, &child) < 0) {
-        return;
+        return -1;
     }
     char type_ch = (child.type == INODE_DIR) ? 'd' : '-';
     printk("%c  ino:%u  links:%u  size:%lu  %s\n",
            type_ch, child.ino, child.nlinks, child.size, ent->name);
+    return 0;
 }
 
 int do_cd(char *path)
@@ -729,7 +1095,7 @@ int do_mkdir(char *path)
     }
 
     dentry_t tmp;
-    if (dir_lookup(&parent, leaf_name, &tmp) == 0) {
+    if (dir_lookup(&parent, leaf_name, &tmp) != DIR_NOT_FOUND) {
         return -1;
     }
 
@@ -739,7 +1105,7 @@ int do_mkdir(char *path)
     }
     uint32_t new_ino = (uint32_t)alloc_res;
 
-    uint32_t new_blk = alloc_block();
+    uint32_t new_blk = alloc_block(NULL);
     if (new_blk == 0) {
         free_inode(new_ino);
         return -1;
@@ -754,7 +1120,11 @@ int do_mkdir(char *path)
     new_inode.size = 2 * sizeof(dentry_t);
     new_inode.direct[0] = new_blk;
     init_inode_times(&new_inode);
-    write_inode(new_ino, &new_inode);
+    if (write_inode(new_ino, &new_inode) < 0) {
+        free_block(new_blk);
+        free_inode(new_ino);
+        return -1;
+    }
 
     memset(dir_buf, 0, FS_BLOCK_SIZE);
     dentry_t *entries = (dentry_t *)dir_buf;
@@ -767,9 +1137,8 @@ int do_mkdir(char *path)
     entries[1].ino = parent_ino;
     entries[1].type = INODE_DIR;
     entries[1].valid = 1;
-    fs_write_block(new_blk, dir_buf);
-
-    if (dir_add_entry(&parent, leaf_name, new_ino, INODE_DIR) < 0) {
+    if (fs_write_block(new_blk, dir_buf) < 0 ||
+        dir_add_entry(&parent, leaf_name, new_ino, INODE_DIR) < 0) {
         free_block(new_blk);
         free_inode(new_ino);
         return -1;
@@ -799,7 +1168,7 @@ int do_rmdir(char *path)
     }
 
     dentry_t child_d;
-    if (dir_lookup(&parent, leaf_name, &child_d) < 0) {
+    if (dir_lookup(&parent, leaf_name, &child_d) != 0) {
         return -1;
     }
 
@@ -817,7 +1186,7 @@ int do_rmdir(char *path)
         if (child.direct[bidx] == 0) {
             continue;
         }
-        fs_read_block(child.direct[bidx], dir_buf);
+        if (fs_read_block(child.direct[bidx], dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
             if (entries[i].valid == 0) {
@@ -836,11 +1205,10 @@ int do_rmdir(char *path)
 
     for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
         if (child.direct[bidx] != 0) {
-            free_block(child.direct[bidx]);
+            if (free_block(child.direct[bidx]) < 0) return -1;
         }
     }
-    free_inode(target_ino);
-    return 0;
+    return free_inode(target_ino);
 }
 
 int do_ls(char *path, int option)
@@ -875,13 +1243,13 @@ int do_ls(char *path, int option)
         if (target.direct[bidx] == 0) {
             continue;
         }
-        fs_read_block(target.direct[bidx], dir_buf);
+        if (fs_read_block(target.direct[bidx], dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
             if (entries[i].valid == 0) {
                 continue;
             }
-            ls_print_entry(&entries[i], option);
+            if (ls_print_entry(&entries[i], option) < 0) return -1;
         }
     }
 
@@ -912,7 +1280,7 @@ int do_touch(char *path)
     }
 
     dentry_t tmp;
-    if (dir_lookup(&parent, leaf_name, &tmp) == 0) {
+    if (dir_lookup(&parent, leaf_name, &tmp) != DIR_NOT_FOUND) {
         return -1;
     }
 
@@ -930,9 +1298,8 @@ int do_touch(char *path)
     new_inode.allocated_blocks = 0;
     new_inode.size = 0;
     init_inode_times(&new_inode);
-    write_inode(new_ino, &new_inode);
-
-    if (dir_add_entry(&parent, leaf_name, new_ino, INODE_FILE) < 0) {
+    if (write_inode(new_ino, &new_inode) < 0 ||
+        dir_add_entry(&parent, leaf_name, new_ino, INODE_FILE) < 0) {
         free_inode(new_ino);
         return -1;
     }
@@ -960,9 +1327,10 @@ int do_cat(char *path)
     uint32_t bidx = 0;
     while (remain > 0) {
         uint32_t chunk = (remain > FS_BLOCK_SIZE) ? FS_BLOCK_SIZE : (uint32_t)remain;
-        uint32_t blk = inode_get_block(&target, bidx, 0);
+        int blk = inode_get_block(&target, bidx, NULL);
+        if (blk < 0) return -1;
         if (blk != 0) {
-            fs_read_block(blk, data_buf);
+            if (fs_read_block(blk, data_buf) < 0) return -1;
             for (uint32_t i = 0; i < chunk; i++) {
                 printk("%c", data_buf[i]);
             }
@@ -1045,11 +1413,16 @@ int do_fread(int fd, char *buff, int length)
         uint32_t bidx = (uint32_t)(fdesc->r_pos / FS_BLOCK_SIZE);
         uint32_t off = (uint32_t)(fdesc->r_pos % FS_BLOCK_SIZE);
         int chunk = MIN(length, (int)(FS_BLOCK_SIZE - off));
-        uint32_t blk = inode_get_block(&inode, bidx, 0);
+        int blk = inode_get_block(&inode, bidx, NULL);
+        if (blk < 0 || (blk != 0 && fs_read_block(blk, data_buf) < 0)) {
+            printk("[FS] read failed: fd=%d inode=%u offset=%lu\n",
+                   fd, inode.ino, fdesc->r_pos);
+            if (sum == 0) return -1;
+            break;
+        }
         if (blk == 0) {
             memset(buff + sum, 0, (uint32_t)chunk);
         } else {
-            fs_read_block(blk, data_buf);
             memcpy((uint8_t *)(buff + sum), data_buf + off, (uint32_t)chunk);
         }
         fdesc->r_pos += (uint64_t)chunk;
@@ -1082,40 +1455,54 @@ int do_fwrite(int fd, char *buff, int length)
     }
 
     int sum = 0;
+    uint64_t pos = fdesc->w_pos;
     while (length > 0) {
-        uint32_t bidx = (uint32_t)(fdesc->w_pos / FS_BLOCK_SIZE);
-        uint32_t off = (uint32_t)(fdesc->w_pos % FS_BLOCK_SIZE);
+        uint32_t bidx = (uint32_t)(pos / FS_BLOCK_SIZE);
+        uint32_t off = (uint32_t)(pos % FS_BLOCK_SIZE);
         int chunk = MIN(length, (int)(FS_BLOCK_SIZE - off));
-        uint32_t blk = inode_get_block(&inode, bidx, 1);
-        if (blk == 0) {
-            break;
-        }
-        if (off != 0 || chunk < (int)FS_BLOCK_SIZE) {
-            fs_read_block(blk, data_buf);
+        int blk = inode_get_block(&inode, bidx, NULL);
+        if (blk < 0) break;
+        if (chunk < (int)FS_BLOCK_SIZE) {
+            if (blk == 0) {
+                memset(data_buf, 0, FS_BLOCK_SIZE);
+            } else if (fs_read_block(blk, data_buf) < 0) {
+                break;
+            }
         }
         memcpy(data_buf + off, (const uint8_t *)(buff + sum), (uint32_t)chunk);
-        fs_write_block(blk, data_buf);
-        fdesc->w_pos += (uint64_t)chunk;
+        if (blk == 0) {
+            if (inode_get_block(&inode, bidx, data_buf) < 0) break;
+        } else if (fs_write_block(blk, data_buf) < 0) {
+            break;
+        }
+        pos += (uint64_t)chunk;
         sum += chunk;
         length -= chunk;
     }
 
+    if (length > 0) {
+        printk("[FS] write stopped: fd=%d inode=%u offset=%lu written=%d\n",
+               fd, inode.ino, pos, sum);
+    }
     if (sum == 0) {
         return -1;
     }
-    fdesc->cur_pos = fdesc->w_pos;
-    if (fdesc->w_pos > inode.size) {
-        inode.size = fdesc->w_pos;
+    if (pos > inode.size) {
+        inode.size = pos;
     }
     inode.mtime = get_ticks();
-    write_inode(fdesc->ino, &inode);
+    if (write_inode(fdesc->ino, &inode) < 0) return -1;
+    fdesc->cur_pos = fdesc->w_pos = pos;
 
     return sum;
 }
 
 static int reclaim_file(inode_t *inode)
 {
-    inode_free_all_blocks(inode);
+    if (inode_free_all_blocks(inode) < 0) {
+        printk("[FS] Failed to release blocks of inode %u\n", inode->ino);
+        return -1;
+    }
     return free_inode(inode->ino);
 }
 
@@ -1187,14 +1574,19 @@ int do_ln(char *src_path, char *dst_path)
         return -1;
     }
     dentry_t tmp;
-    if (dir_lookup(&dst_parent, leaf_name, &tmp) == 0) {
+    if (dir_lookup(&dst_parent, leaf_name, &tmp) != DIR_NOT_FOUND) {
         return -1;
     }
     if (dir_add_entry(&dst_parent, leaf_name, src_ino, INODE_FILE) < 0) {
         return -1;
     }
     src_inode.nlinks++;
-    write_inode(src_ino, &src_inode);
+    if (write_inode(src_ino, &src_inode) < 0) {
+        if (dir_remove_entry(&dst_parent, leaf_name) < 0) {
+            printk("[FS] Failed to undo link to inode %u\n", src_ino);
+        }
+        return -1;
+    }
     return 0;
 }
 
@@ -1219,7 +1611,7 @@ int do_rm(char *path)
     }
 
     dentry_t child_d;
-    if (dir_lookup(&parent, leaf_name, &child_d) < 0) {
+    if (dir_lookup(&parent, leaf_name, &child_d) != 0) {
         return -1;
     }
 
@@ -1251,7 +1643,20 @@ int do_rm(char *path)
             return reclaim_file(&child);
         }
     }
-    return write_inode(target_ino, &child);
+    if (write_inode(target_ino, &child) < 0) {
+        if (child.nlinks == 0) {
+            for (int i = 0; i < (int)NUM_FDESCS; i++) {
+                if (fdesc_array[i].valid && fdesc_array[i].ino == target_ino) {
+                    fdesc_array[i].unlinked = false;
+                }
+            }
+        }
+        if (dir_add_entry(&parent, leaf_name, target_ino, INODE_FILE) < 0) {
+            printk("[FS] Failed to restore link to inode %u\n", target_ino);
+        }
+        return -1;
+    }
+    return 0;
 }
 
 int do_lseek(int fd, int offset, int whence)

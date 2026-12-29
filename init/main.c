@@ -318,7 +318,9 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         PTE *root = (PTE*)pa2kva(PGDIR_PA);
         root[1]=0;
 
-        init_fs();
+        if (init_fs() < 0){
+            printk("[INIT] Filesystem initialization failed.\n");
+        }
 
         init_pcb();
         __atomic_store_n(&vm_ready_flag,2,__ATOMIC_RELEASE);

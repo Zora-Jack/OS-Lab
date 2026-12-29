@@ -261,12 +261,20 @@ static void handle_mkfs(int token_count, char *tokens[]){
 }
 
 static void handle_statfs(int token_count, char *tokens[]){
-    (void)tokens;
-    if (token_count != 1){
-        printf("Usage: statfs\n");
+    int ret;
+    if (token_count == 1) {
+        ret = sys_statfs();
+    } else if (token_count == 2 && strcmp(tokens[1], "-c") == 0) {
+        ret = sys_cache_stats(0);
+    } else if (token_count == 2 && strcmp(tokens[1], "-r") == 0) {
+        ret = sys_cache_stats(1);
+        if (ret == 0) {
+            printf("Cache statistics reset. Cached pages retained.\n");
+        }
+    } else {
+        printf("Usage: statfs [-c (cache counters) | -r (reset counters)]\n");
         return;
     }
-    int ret = sys_statfs();
     if (ret < 0){
         printf("statfs failed\n");
     }

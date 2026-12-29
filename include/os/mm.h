@@ -35,6 +35,8 @@
 #define PAGE_SIZE 4096 // 4K
 #define INIT_KERNEL_STACK 0xffffffc052000000
 #define FREEMEM_KERNEL (INIT_KERNEL_STACK+PAGE_SIZE)
+/* 当前启动页表的内核直接映射上界，不包含该地址 */
+#define KERNEL_DIRECT_MAP_END 0xffffffc060000000UL
 
 /* Rounding; only works for n = power of two */
 #define ROUND(a, n)     (((((uint64_t)(a))+(n)-1)) & ~((n)-1))

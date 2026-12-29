@@ -128,7 +128,7 @@ void fs_close_all_for_process(pid_t pid);
 
 /* Task 1: physical filesystem & directory syscalls */
 int do_mkfs(void);
-long do_statfs(int usage_only);
+long do_statfs(int mode);
 int do_cd(char *path);
 int do_mkdir(char *path);
 int do_rmdir(char *path);
