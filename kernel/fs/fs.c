@@ -5,6 +5,7 @@
 #include <os/time.h>
 #include <os/mm.h>
 #include <printk.h>
+#include "dcache.h"
 
 #define BITS_PER_BLOCK (FS_BLOCK_SIZE * 8U)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -92,6 +93,7 @@ static int disk_write_block(uint32_t block_no,const void *buf){
 /* A new measurement window must not discard cached blocks. */
 static void fs_cache_reset_stats(void)
 {
+    dcache_reset_stats();
     cache_read_hits = 0;
     cache_read_misses = 0;
     cache_write_hits = 0;
@@ -132,6 +134,7 @@ static void fs_cache_print_stats(void)
     printk("[CACHE] policy=%s dirty=%u writebacks=%lu freq=%us\n",
            page_cache_policy == CACHE_WRITE_BACK ? "write back" : "write through",
            fs_cache_dirty_count(), cache_writeback_count, write_back_freq);
+    dcache_print_stats();
 }
 
 static void fs_cache_reset(void)
@@ -172,6 +175,7 @@ static int fs_cache_init(void)
     cache_pool = (fs_cache_pool_t *)base;
 
     fs_cache_reset();
+    dcache_init();
 
     printk("[CACHE] Page cache initialized.\n");
 
@@ -877,26 +881,32 @@ static uint32_t dir_block_at(const inode_t *dir, uint32_t bidx)
     return 0;
 }
 
-/* Only a completed lookup can establish that a new name is available. */
-enum { DIR_NOT_FOUND = 1 };
-
 static int dir_lookup(const inode_t *dir, const char *name, dentry_t *out)
 {
+    int result = dcache_lookup(dir->ino, name, out);
+    if (result != DCACHE_MISS) return result;
+
     int limit = dir_load_index(dir);
     if (limit < 0) return -1;
 
+    bool complete = true;
     for (int bidx = 0; bidx < limit; bidx++) {
         uint32_t blk = dir_block_at(dir, bidx);
         if (!blk) continue;
         if (fs_read_block(blk, dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
-            if (entries[i].valid && strcmp(entries[i].name, name) == 0) {
+            if (!entries[i].valid) continue;
+            if (complete && !dcache_insert(dir->ino, &entries[i])) {
+                complete = false;
+            }
+            if (strcmp(entries[i].name, name) == 0) {
                 *out = entries[i];
-                return 0;
+                return DIR_FOUND;
             }
         }
     }
+    if (complete) dcache_set_complete(dir->ino, true);
     return DIR_NOT_FOUND;
 }
 
@@ -947,6 +957,7 @@ static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_in
         if (allocated <= 0) return -1;
         blk = (uint32_t)allocated;
     } else if (fs_write_block(blk, dir_buf) < 0) {
+        dcache_set_complete(dir_inode->ino, false);
         return -1;
     }
     next.size += sizeof(dentry_t);
@@ -954,10 +965,12 @@ static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_in
     next.mtime = get_ticks();
     if (write_inode(next.ino, &next) == 0) {
         *dir_inode = next;
+        dcache_insert(next.ino, &entries[slot]);
         return 0;
     }
 
     /* Restore the old mapping before returning any new blocks to the bitmap. */
+    dcache_set_complete(dir_inode->ino, false);
     if (!extended) {
         entries[slot].valid = 0;
         if (fs_write_block(blk, dir_buf) < 0) {
@@ -1009,7 +1022,7 @@ static int dir_release_block(inode_t *dir, uint32_t bidx, uint32_t blk)
     return index_to_free ? free_block(index_to_free) : 0;
 }
 
-static int dir_remove_entry(inode_t *dir_inode, const char *name)
+static int dir_unlink_entry(inode_t *dir_inode, const char *name)
 {
     int limit = dir_load_index(dir_inode);
     if (limit < 0) return -1;
@@ -1053,6 +1066,15 @@ static int dir_remove_entry(inode_t *dir_inode, const char *name)
         return 0;
     }
     return -1;
+}
+
+static int dir_remove_entry(inode_t *dir, const char *name)
+{
+    int ret = dir_unlink_entry(dir, name);
+    /* A failed metadata write may already have detached the entry. */
+    dcache_remove(dir->ino, name);
+    if (ret < 0) dcache_set_complete(dir->ino, false);
+    return ret;
 }
 
 static int path_lookup(const char *path, uint32_t *out_ino)
@@ -1307,6 +1329,7 @@ static int format_fs(void)
 
     fs_mounted = 0;
     fs_cache_reset();
+    dcache_reset();
     const uint32_t bits_per_block = FS_BLOCK_SIZE * 8U;
 
     printk("[FS] Start initialize filesystem!\n");
@@ -1657,6 +1680,7 @@ int do_rmdir(const char *path)
         return -1;
     }
 
+    dcache_invalidate_dir(target_ino);
     if (inode_free_all_blocks(&child) < 0) return -1;
     return free_inode(target_ino);
 }
