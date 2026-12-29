@@ -129,6 +129,7 @@ typedef struct pcb
     uint64_t vruntime;
     uint32_t sched_weight;
     int kill_pending;
+    uint32_t cwd_ino; /* Shared by the threads of this process. */
 
     uint32_t affinity_mask;
 
@@ -156,6 +157,7 @@ extern void ret_from_exception(void);
 
 extern void switch_to(tcb_t *prev, tcb_t *next);
 unsigned long other_cpus_in_process(pcb_t *process);
+bool process_uses_directory(uint32_t ino);
 void do_scheduler(void);
 void do_sleep(uint32_t);
 

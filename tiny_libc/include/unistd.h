@@ -95,23 +95,25 @@ int sys_net_recv_port(void *rxbuffer,int pkt_num,int *pkt_lens,int port);
 #define SEEK_END 2
 
 int sys_mkfs(void);
+int sys_vm_apply(void);
 int sys_statfs(void);
+#define HAVE_SYS_CACHE_CONTROL 1
 int sys_cache_stats(int reset);
 int sys_cache_sync(void);
 #define HAVE_SYS_STATFS_USAGE 1
 int sys_statfs_usage(uint32_t *blocks, uint32_t *inodes);
-int sys_cd(char *path);
-int sys_mkdir(char *path);
-int sys_rmdir(char *path);
-int sys_ls(char *path, int option);
-int sys_touch(char *path);
-int sys_cat(char *path);
-int sys_open(char *path, int mode);
-int sys_read(int fd, char *buff, int length);
-int sys_write(int fd, char *buff, int length);
-int sys_close(int fd);
-int sys_ln(char *src_path, char *dst_path);
-int sys_rm(char *path);
+int sys_cd(const char *path);
+int sys_mkdir(const char *path);
+int sys_rmdir(const char *path);
+int sys_ls(const char *path, int option);
+int sys_touch(const char *path);
+int sys_cat(const char *path);
+int sys_open(const char *path, int mode);
+int sys_read(int fd, void *buff, int length);
+int sys_write(int fd, const void *buff, int length);
+void sys_close(int fd);
+int sys_ln(const char *src_path, const char *dst_path);
+int sys_rm(const char *path);
 int sys_lseek(int fd, int offset, int whence);
 /************************************************************/
 

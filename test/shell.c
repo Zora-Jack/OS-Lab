@@ -26,6 +26,7 @@
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * */
 
 #include <stdio.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -264,6 +265,9 @@ static void handle_statfs(int token_count, char *tokens[]){
     int ret;
     if (token_count == 1) {
         ret = sys_statfs();
+#ifdef HAVE_SYS_CACHE_CONTROL
+        /* Keep the portable syscall output short enough for two snapshots. */
+        if (ret == 0) ret = sys_cache_stats(0);
     } else if (token_count == 2 && strcmp(tokens[1], "-c") == 0) {
         ret = sys_cache_stats(0);
     } else if (token_count == 2 && strcmp(tokens[1], "-r") == 0) {
@@ -273,8 +277,13 @@ static void handle_statfs(int token_count, char *tokens[]){
         }
     } else if (token_count == 2 && strcmp(tokens[1], "-s") == 0) {
         ret = sys_cache_sync();
+#endif
     } else {
+#ifdef HAVE_SYS_CACHE_CONTROL
         printf("Usage: statfs [-c (counters) | -r (reset counters) | -s (sync)]\n");
+#else
+        printf("Usage: statfs\n");
+#endif
         return;
     }
     if (ret < 0){
@@ -321,7 +330,7 @@ static void handle_rmdir(int token_count, char *tokens[]){
 
 static void handle_ls(int token_count, char *tokens[]){
     int option = 0;
-    char *path = "";
+    const char *path = NULL;
 
     if (token_count > 3){
         printf("Usage: ls [-l] [path]\n");

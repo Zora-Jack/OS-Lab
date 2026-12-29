@@ -319,6 +319,7 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
     new_pcb->vruntime = 0;
     new_pcb->sched_weight = 16;
     new_pcb->kill_pending = 0;
+    new_pcb->cwd_ino = current_thread->process->cwd_ino;
     list_init(&new_pcb->waitpid_queue);
     init_thread_stack(kernel_stack_base + PAGE_SIZE, user_sp, entry_point,
                    &new_pcb->main_thread, (reg_t)argc, (reg_t)argv_va);
@@ -341,6 +342,16 @@ static pid_t init_pcb(char *name, int argc, char *argv[], uint32_t mask)
 release_pgdir:
     free_user_pgdir(pgdir);
     return 0;
+}
+
+bool process_uses_directory(uint32_t ino)
+{
+    for (int i = 0; i < MAX_PROCESSES; ++i) {
+        if (pcb[i].pid > 0 && pcb[i].status == PCB_ALIVE && pcb[i].cwd_ino == ino) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void terminate_process(pcb_t *target)
@@ -409,7 +420,8 @@ void do_scheduler(void)
         list_add_tail(&prev->sched_node, &ready_queue);
     }
     prev->running_cpu=-1;
-    next=pick_next_for_cpu(cpu_id);
+    /* Give hart 0's idle loop a turn when writeback is due, even under load. */
+    next = (cpu_id == 0 && fs_writeback_due()) ? NULL : pick_next_for_cpu(cpu_id);
     //next=pick_next();
 
     if (next==NULL){

@@ -325,6 +325,11 @@ int sys_net_recv_port(void *rxbuffer, int pkt_num, int *pkt_lens,int port)
 }
 
 /* Project 6: File System */
+int sys_vm_apply(void)
+{
+    return (int)invoke_syscall(SYSCALL_VM_APPLY, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
 int sys_mkfs(void)
 {
     return (int)invoke_syscall(SYSCALL_FS_MKFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
@@ -359,62 +364,62 @@ int sys_statfs_usage(uint32_t *blocks, uint32_t *inodes)
     return 0;
 }
 
-int sys_cd(char *path)
+int sys_cd(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_CD, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_mkdir(char *path)
+int sys_mkdir(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_MKDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_rmdir(char *path)
+int sys_rmdir(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_RMDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_ls(char *path, int option)
+int sys_ls(const char *path, int option)
 {
     return (int)invoke_syscall(SYSCALL_FS_LS, (long)path, (long)option, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_touch(char *path)
+int sys_touch(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_TOUCH, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_cat(char *path)
+int sys_cat(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_CAT, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_open(char *path, int mode)
+int sys_open(const char *path, int mode)
 {
     return (int)invoke_syscall(SYSCALL_FS_OPEN, (long)path, (long)mode, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_read(int fd, char *buff, int length)
+int sys_read(int fd, void *buff, int length)
 {
     return (int)invoke_syscall(SYSCALL_FS_READ, (long)fd, (long)buff, (long)length, IGNORE, IGNORE);
 }
 
-int sys_write(int fd, char *buff, int length)
+int sys_write(int fd, const void *buff, int length)
 {
     return (int)invoke_syscall(SYSCALL_FS_WRITE, (long)fd, (long)buff, (long)length, IGNORE, IGNORE);
 }
 
-int sys_close(int fd)
+void sys_close(int fd)
 {
-    return (int)invoke_syscall(SYSCALL_FS_CLOSE, (long)fd, IGNORE, IGNORE, IGNORE, IGNORE);
+    invoke_syscall(SYSCALL_FS_CLOSE, (long)fd, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_ln(char *src_path, char *dst_path)
+int sys_ln(const char *src_path, const char *dst_path)
 {
     return (int)invoke_syscall(SYSCALL_FS_LN, (long)src_path, (long)dst_path, IGNORE, IGNORE, IGNORE);
 }
 
-int sys_rm(char *path)
+int sys_rm(const char *path)
 {
     return (int)invoke_syscall(SYSCALL_FS_RM, (long)path, IGNORE, IGNORE, IGNORE, IGNORE);
 }

@@ -22,10 +22,12 @@ typedef struct {
 enum phase { BEFORE, ALLOCATED, AFTER };
 
 /* With full statfs dumps the two snapshots occupy the entire output area. */
-static void show_details(char *path)
+static void show_details(const char *path)
 {
 #ifdef HAVE_SYS_STATFS_USAGE
     sys_ls(path, 1);
+#else
+    (void)path;
 #endif
 }
 
@@ -33,12 +35,14 @@ static void show_details(char *path)
 static int snapshot(usage_t *usage, enum phase stage)
 {
 #ifdef HAVE_SYS_STATFS_USAGE
+    (void)stage;
     return sys_statfs_usage(&usage->blocks, &usage->inodes);
 #else
+    (void)usage;
     if (stage != ALLOCATED) {
         sys_move_cursor(0, stage == BEFORE ? 0 : 9);
         printf("%s  ", stage == BEFORE ? "Before" : "After ");
-        sys_statfs();
+        return sys_statfs();
     }
     return 0;
 #endif
@@ -56,6 +60,10 @@ static int check_reclaim(const char *name, usage_t *before, usage_t *allocated)
           "allocation missing from statfs");
     CHECK(after.blocks == before->blocks && after.inodes == before->inodes,
           "resources not fully reclaimed");
+#else
+    (void)name;
+    (void)before;
+    (void)allocated;
 #endif
     return 0;
 }
@@ -96,7 +104,7 @@ static int test_cross_block_rw(void)
     /* Overwrite across the 4096 boundary [4090, 4110) */
     const char *patch = "BOUNDARY_PATCH_12345";
     CHECK(sys_lseek(fd, 4090, SEEK_SET) == 4090, "lseek 4090");
-    CHECK(sys_write(fd, (char *)patch, 20) == 20, "write boundary patch");
+    CHECK(sys_write(fd, patch, 20) == 20, "write boundary patch");
 
     CHECK(sys_lseek(fd, 13, SEEK_SET) == 13, "seek back to payload");
     CHECK(sys_read(fd, rbuf, 5000) == 5000, "reread patched payload");
@@ -106,7 +114,7 @@ static int test_cross_block_rw(void)
         CHECK(rbuf[i] == expected, "patch or neighboring data damaged");
     }
 
-    CHECK(sys_close(fd) == 0, "close t1.bin");
+    sys_close(fd);
     CHECK(sys_rm("t1.bin") == 0, "rm t1.bin");
     printf("[PASS] T1\n");
     return 0;
@@ -122,7 +130,7 @@ static int test_alloc_reclaim(void)
         int fd = sys_open("tmp_dir/f.txt", O_RDWR);
         CHECK(fd >= 0, "open tmp_dir/f.txt");
         CHECK(sys_write(fd, "reclaim_test", 12) == 12, "write tmp_dir/f.txt");
-        CHECK(sys_close(fd) == 0, "close tmp_dir/f.txt");
+        sys_close(fd);
         if (i == 0) {
             CHECK(snapshot(&allocated, ALLOCATED) == 0, "statfs during T2");
         }
@@ -162,14 +170,14 @@ static int test_error_boundaries(void)
     CHECK(sys_lseek(fd, 0, 99) < 0, "invalid whence rejected");
     CHECK(sys_lseek(fd, INT32_MAX, SEEK_CUR) < 0, "overflow rejected");
     CHECK(sys_lseek(fd, 0, SEEK_CUR) == 7, "failed seek changed position");
-    CHECK(sys_close(fd) == 0, "close dup.txt");
+    sys_close(fd);
     CHECK(sys_read(fd, rbuf, 1) < 0, "read closed fd");
     CHECK(sys_write(fd, wbuf, 1) < 0, "write closed fd");
     CHECK(sys_lseek(fd, 0, SEEK_SET) < 0, "seek closed fd");
-    CHECK(sys_close(fd) < 0, "double close");
+    sys_close(fd); /* Repeated close has no return value. */
     fd = sys_open("dup.txt", O_WRONLY);
     CHECK(fd >= 0 && sys_read(fd, rbuf, 1) < 0, "read on WRONLY rejected");
-    CHECK(sys_close(fd) == 0, "close WRONLY fd");
+    sys_close(fd);
     CHECK(sys_rm("dup.txt") == 0, "rm dup.txt");
     printf("[PASS] T3\n");
     return 0;
@@ -190,7 +198,7 @@ static int test_multilevel_dirs(void)
     int fd = sys_open("a/b/c/leaf.txt", O_RDWR);
     CHECK(fd >= 0, "open a/b/c/leaf.txt");
     CHECK(sys_write(fd, "deep", 4) == 4, "write deep");
-    CHECK(sys_close(fd) == 0, "close deep");
+    sys_close(fd);
 
     CHECK(sys_rmdir("a/b/c") < 0, "rmdir dir with file rejected");
     CHECK(sys_rm("a/b/c/leaf.txt") == 0, "rm leaf.txt");
@@ -209,7 +217,7 @@ static int test_hard_links(void)
     int fd = sys_open("orig.txt", O_RDWR);
     CHECK(fd >= 0, "open orig.txt");
     CHECK(sys_write(fd, "hardlink_ok", 11) == 11, "write orig.txt");
-    CHECK(sys_close(fd) == 0, "close orig.txt");
+    sys_close(fd);
 
     CHECK(sys_ln("orig.txt", "link1.txt") == 0, "ln link1");
     CHECK(sys_ln("orig.txt", "link2.txt") == 0, "ln link2");
@@ -231,7 +239,7 @@ static int test_hard_links(void)
     /* A second copy could also pass the first read. Verify the two names alias. */
     CHECK(sys_lseek(fd, 0, SEEK_SET) == 0, "rewind link1");
     CHECK(sys_write(fd, "shared_link", 11) == 11, "update through link1");
-    CHECK(sys_close(fd) == 0, "close link1.txt");
+    sys_close(fd);
 
     /* Remove remaining links -> inode and blocks must be reclaimed */
     CHECK(sys_rm("link1.txt") == 0, "rm link1.txt");
@@ -240,7 +248,7 @@ static int test_hard_links(void)
     CHECK(fd >= 0, "open last link");
     memset(buf, 0, sizeof(buf));
     CHECK(sys_read(fd, buf, 11) == 11 && !strcmp(buf, "shared_link"), "last link content");
-    CHECK(sys_close(fd) == 0, "close last link");
+    sys_close(fd);
     CHECK(sys_rm("link2.txt") == 0, "rm link2.txt");
     CHECK(sys_open("link2.txt", O_RDONLY) < 0, "last link gone");
     CHECK(check_reclaim("T5", &before, &allocated) == 0, "T5 reclaim");
@@ -265,13 +273,13 @@ static int test_large_sparse_file(void)
     const char *s2 = "INDIRECT2_128M_OK";
 
     CHECK(sys_lseek(fd, off_direct, SEEK_SET) == off_direct, "seek direct");
-    CHECK(sys_write(fd, (char *)s0, 11) == 11, "write direct");
+    CHECK(sys_write(fd, s0, 11) == 11, "write direct");
 
     CHECK(sys_lseek(fd, off_ind1, SEEK_SET) == off_ind1, "seek ind1");
-    CHECK(sys_write(fd, (char *)s1, 16) == 16, "write ind1");
+    CHECK(sys_write(fd, s1, 16) == 16, "write ind1");
 
     CHECK(sys_lseek(fd, off_ind2, SEEK_SET) == off_ind2, "seek ind2 128MB");
-    CHECK(sys_write(fd, (char *)s2, 17) == 17, "write ind2 128MB");
+    CHECK(sys_write(fd, s2, 17) == 17, "write ind2 128MB");
     CHECK(snapshot(&allocated, ALLOCATED) == 0, "statfs during T6");
     show_details("big.bin");
 
@@ -303,7 +311,7 @@ static int test_large_sparse_file(void)
         CHECK(buf[i] == 0, "64MB hole must be zero");
     }
 
-    CHECK(sys_close(fd) == 0, "close big.bin");
+    sys_close(fd);
     CHECK(sys_rm("big.bin") == 0, "rm big.bin (free direct + ind1 + ind2)");
     CHECK(check_reclaim("T6", &before, &allocated) == 0, "T6 reclaim");
     printf("[PASS] T6\n");

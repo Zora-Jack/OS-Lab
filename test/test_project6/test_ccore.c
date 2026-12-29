@@ -21,7 +21,7 @@
  *
  * 3. T7 缓存一致性与写策略切换（仅 C-core）
  *    会改写 /proc/sys/vm 并要求中断测试机。先备份测试盘，在盘外记下原配置。
- *    配置写入后立即生效的系统，以下两条任选一条，记下 [T7] ID 后的六位编号：
+ *    默认完整写入后调用 sys_vm_apply()。没有该接口时编译请定义 P6_VM_EXTERNAL_APPLY。请记下六位 ID。
  *      exec test_ccore       连续运行 T1–T6 后进入 T7
  *      exec test_ccore 7     只运行 T7
  *    看到 CUT NOW 立即停止测试用 QEMU 或给专用测试板断电。不要等满 8 秒，
@@ -67,7 +67,7 @@ typedef struct {
 enum phase { BEFORE, ALLOCATED, AFTER };
 
 /* With full statfs dumps the two snapshots occupy the entire output area. */
-static void show_details(char *path)
+static void show_details(const char *path)
 {
 #ifdef HAVE_SYS_STATFS_USAGE
     sys_ls(path, 1);
@@ -87,7 +87,7 @@ static int snapshot(usage_t *usage, enum phase stage)
     if (stage != ALLOCATED) {
         sys_move_cursor(0, stage == BEFORE ? 0 : 9);
         printf("%s  ", stage == BEFORE ? "Before" : "After ");
-        sys_statfs();
+        return sys_statfs();
     }
     return 0;
 #endif
@@ -122,11 +122,11 @@ static int test_cross_block_rw(void)
         wbuf[i] = (char)('A' + (i % 26));
     }
     /* Write across block boundary starting at unaligned offset 13 */
-    CHECK(sys_lseek(fd, 13, SEEK_SET) >= 0, "lseek 13");
+    CHECK(sys_lseek(fd, 13, SEEK_SET) == 13, "lseek 13");
     CHECK(sys_write(fd, wbuf, PAYLOAD) == PAYLOAD, "write payload");
 
     /* Read back the leading hole and the entire payload. */
-    CHECK(sys_lseek(fd, 0, SEEK_SET) >= 0, "lseek 0");
+    CHECK(sys_lseek(fd, 0, SEEK_SET) == 0, "lseek 0");
     char head[13];
     CHECK(sys_read(fd, head, 13) == 13, "read head 13");
     for (int i = 0; i < 13; i++) {
@@ -141,10 +141,10 @@ static int test_cross_block_rw(void)
 
     /* Overwrite across the 4096 boundary [4090, 4110) */
     const char *patch = "BOUNDARY_PATCH_12345";
-    CHECK(sys_lseek(fd, 4090, SEEK_SET) >= 0, "lseek 4090");
-    CHECK(sys_write(fd, (char *)patch, 20) == 20, "write boundary patch");
+    CHECK(sys_lseek(fd, 4090, SEEK_SET) == 4090, "lseek 4090");
+    CHECK(sys_write(fd, patch, 20) == 20, "write boundary patch");
 
-    CHECK(sys_lseek(fd, 13, SEEK_SET) >= 0, "seek back to payload");
+    CHECK(sys_lseek(fd, 13, SEEK_SET) == 13, "seek back to payload");
     CHECK(sys_read(fd, rbuf, PAYLOAD) == PAYLOAD, "reread patched payload");
     for (int i = 0; i < PAYLOAD; i++) {
         int j = 13 + i - 4090;
@@ -258,7 +258,7 @@ static int test_hard_links(void)
     CHECK(sys_read(fd, buf, 11) == 11, "read link1.txt");
     CHECK(strcmp(buf, "hardlink_ok") == 0, "link1 content mismatch");
     /* A second copy could also pass the first read. Verify the two names alias. */
-    CHECK(sys_lseek(fd, 0, SEEK_SET) >= 0, "rewind link1");
+    CHECK(sys_lseek(fd, 0, SEEK_SET) == 0, "rewind link1");
     CHECK(sys_write(fd, "shared_link", 11) == 11, "update through link1");
     sys_close(fd);
 
@@ -293,20 +293,20 @@ static int test_large_sparse_file(void)
     const char *s1 = "INDIRECT1_64K_OK";
     const char *s2 = "INDIRECT2_128M_OK";
 
-    CHECK(sys_lseek(fd, off_direct, SEEK_SET) >= 0, "seek direct");
-    CHECK(sys_write(fd, (char *)s0, 11) == 11, "write direct");
+    CHECK(sys_lseek(fd, off_direct, SEEK_SET) == off_direct, "seek direct");
+    CHECK(sys_write(fd, s0, 11) == 11, "write direct");
 
-    CHECK(sys_lseek(fd, off_ind1, SEEK_SET) >= 0, "seek ind1");
-    CHECK(sys_write(fd, (char *)s1, 16) == 16, "write ind1");
+    CHECK(sys_lseek(fd, off_ind1, SEEK_SET) == off_ind1, "seek ind1");
+    CHECK(sys_write(fd, s1, 16) == 16, "write ind1");
 
-    CHECK(sys_lseek(fd, off_ind2, SEEK_SET) >= 0, "seek ind2 128MB");
-    CHECK(sys_write(fd, (char *)s2, 17) == 17, "write ind2 128MB");
+    CHECK(sys_lseek(fd, off_ind2, SEEK_SET) == off_ind2, "seek ind2 128MB");
+    CHECK(sys_write(fd, s2, 17) == 17, "write ind2 128MB");
     CHECK(snapshot(&allocated, ALLOCATED) == 0, "statfs during T6");
     show_details("big.bin");
 
-    /* Check the actual data reached, irrespective of lseek success conventions. */
-    CHECK(sys_lseek(fd, 0, SEEK_END) >= 0, "seek end");
-    CHECK(sys_lseek(fd, -17, SEEK_CUR) >= 0, "back to last extent");
+    /* Check the absolute offset as well as the data reached. */
+    CHECK(sys_lseek(fd, 0, SEEK_END) == off_ind2 + 17, "seek end");
+    CHECK(sys_lseek(fd, -17, SEEK_CUR) == off_ind2, "back to last extent");
 
     /* Read back all 3 regions + a hole in the middle */
     char buf[32];
@@ -316,18 +316,18 @@ static int test_large_sparse_file(void)
 
     CHECK(sys_read(fd, buf, 1) == 0, "EOF after last extent");
 
-    CHECK(sys_lseek(fd, off_ind1, SEEK_SET) >= 0, "seek ind1 verify");
+    CHECK(sys_lseek(fd, off_ind1, SEEK_SET) == off_ind1, "seek ind1 verify");
     memset(buf, 0, sizeof(buf));
     CHECK(sys_read(fd, buf, 16) == 16, "read ind1");
     CHECK(strcmp(buf, s1) == 0, "ind1 content mismatch");
 
-    CHECK(sys_lseek(fd, off_direct, SEEK_SET) >= 0, "seek direct verify");
+    CHECK(sys_lseek(fd, off_direct, SEEK_SET) == off_direct, "seek direct verify");
     memset(buf, 0, sizeof(buf));
     CHECK(sys_read(fd, buf, 11) == 11, "read direct");
     CHECK(strcmp(buf, s0) == 0, "direct content mismatch");
 
     /* Check hole at 64 MiB reads as zero */
-    CHECK(sys_lseek(fd, 64 * 1024 * 1024, SEEK_SET) >= 0, "seek 64MB hole");
+    CHECK(sys_lseek(fd, 64 * 1024 * 1024, SEEK_SET) == 64 * 1024 * 1024, "seek 64MB hole");
     memset(buf, 0x5A, sizeof(buf));
     CHECK(sys_read(fd, buf, 32) == 32, "read 64MB hole");
     for (int i = 0; i < 32; i++) {
@@ -358,9 +358,9 @@ static char *vm_path;
 static char original[VM_MAX + 1];
 static char run_id[7];  /* Six printable digits, also used to generate the payload. */
 
-static int write_at(int fd, int off, char *src, int n)
+static int write_at(int fd, int off, const void *src, int n)
 {
-    if (sys_lseek(fd, off, SEEK_SET) < 0) return -1;
+    if (sys_lseek(fd, off, SEEK_SET) != off) return -1;
     return sys_write(fd, src, n) == n ? 0 : -1;
 }
 
@@ -464,7 +464,11 @@ static int set_vm(const char *text)
     if (fd < 0) return -1;
     int n = sys_write(fd, buf, len);
     sys_close(fd);
-    return n == len && vm_is(text) ? 0 : -1;
+    if (n != len || !vm_is(text)) return -1;
+#ifndef P6_VM_EXTERNAL_APPLY
+    if (sys_vm_apply() != 0) return -1;
+#endif
+    return 0;
 }
 
 static int load_saved(void)
@@ -683,6 +687,7 @@ int main(int argc, char **argv)
         if (run_basic(all ? 0 : mode[0] - '0') != 0) return 1;
         if (!all) return 0;
 #ifndef HAVE_SYS_STATFS_USAGE
+        sys_clear();
         sys_move_cursor(0, 0);
 #endif
         printf("T1-T6 completed. Starting T7.\n");

@@ -1,15 +1,23 @@
 # Project 6 文件系统
 
-`Project6` 基于 `Project5`（`1f733c5`）创建。当前已完成 Project 6 初始骨架、任务一、任务二以及全部 A-core 功能（多级目录、`ln`/`ls -l`/`rm`、`lseek`、一级/二级间接索引 ≥ 128 MiB 空洞大文件与 T1–T6 全套自测零泄漏验证），后续按任务书增量实现任务三与 C-core（页缓存、dentry 哈希表、`/proc/sys/vm` 写策略切换、对比评测与自选扩展功能）。
+`Project6` 基于 `Project5`（`1f733c5`）创建。当前实现基础文件系统、A-core、读写缓存、定时刷盘和统一接口中的动态策略切换。
 
 [Project 6 设计评审文档](docs/review/project6-design-review.md)
 
 ## 构建与启动
 
-- 执行 `make image` 生成包含 `shell`、`rwfile`、`test_acore` 和 `test_unlink` 的 `1 GiB` 稀疏 QEMU 镜像（前 `512 MiB` 保留给内核、用户程序与 swap，后 `512 MiB` 预留给文件系统）。[构建配置](Makefile) · [镜像打包](tools/packimage.py) · [测试程序](test/test_project6)
-- 执行 `make run-smp` 重新打包镜像并启动双核 QEMU；测试重启持久化时，执行 `make run-smp-persist`（或单核 `make run-persist`）直接复用现有 `build/image`，避免重新打包覆盖磁盘数据。
+- 执行 `make image` 生成包含 Shell 和 `test/test_project6/` 下全部测试程序的 `1 GiB` 稀疏 QEMU 镜像（前 `512 MiB` 保留给内核、用户程序与 swap，后 `512 MiB` 预留给文件系统）。[构建配置](Makefile) · [镜像打包](tools/packimage.py) · [测试程序](test/test_project6)
+- 执行 `make run-smp` 重新打包镜像并启动双核 QEMU；测试重启持久化时，执行 `make run-smp-persist` 直接复用现有 `build/image`，避免重新打包覆盖磁盘数据。
 - 到 U-Boot 的 `=>` 提示符输入 `loadbootm`，看到 `root@UCAS_OS:` 即可进入 shell。
 - 主核初始化阶段在调用 `e1000_init()` 前检测 `E1000_ICR == 0xffffffffu` 以跳过无网卡环境的初始化，兼顾无网卡 QEMU 调试与实板网卡启动。[主核初始化](init/main.c)
+
+## P6 统一接口
+
+- 对外声明见 [unistd.h](tiny_libc/include/unistd.h)。路径使用 `const char *`，读写缓冲区分别使用 `void *` 和 `const void *`。`sys_close(fd)` 无返回值，`sys_ls(NULL, 1)` 显示当前目录详情。
+- 工作目录由同进程线程共享，子进程继承后可独立切换。执行 `exec test_api` 检查目录隔离、占用目录保护、无参数路径列表和二进制读写。
+- `mkfs` 会复用已有的有效文件系统。启动时自动为新盘或缺少配置的旧盘创建 `/proc/sys/vm`。新盘默认使用写回策略，周期为 30 秒。
+- 从偏移 0 写入完整的两行配置，例如 `page_cache_policy = write through` 和 `write_back_freq = 10`，每行以换行结束。检查写入字节数后调用 `sys_vm_apply()`。解析失败或从写回切换写穿时刷盘失败会返回 -1，保留原策略和周期。写回期间从首个脏页开始计时，由主核空闲线程执行到期刷盘。
+- `statfs -c` 显示当前策略、周期及缓存状态，`statfs -r` 只重置计数，`statfs -s` 手动刷盘。普通重启前需要保存数据时先刷盘。T7 必须遵循[互测手册](test/test_project6/test_ccore_README.md)的冷启动验证流程，在切换后到中断前不能手动同步。
 
 ## A-core 回归测试
 
@@ -31,10 +39,11 @@ inode 的时间字段使用内核 tick，创建时初始化，文件成功写入
 ## 初始骨架与系统调用规划
 
 - 原屏幕输出系统调用 `SYSCALL_WRITE (20)` / `sys_write` 已重命名为 `SYSCALL_SCREEN_WRITE (20)` / `sys_screen_write`，并同步更新屏幕系统调用判定与 `printf`。[系统调用分发](kernel/syscall/syscall.c) · [用户态 printf](tiny_libc/printf.c)
-- 在 `67`–`81` 连续预留了 15 个文件系统调用号（内核与用户库保持镜像一致）：
+- 文件系统调用号使用 `67`–`82`，内核与用户库保持一致。
   - 任务一（`67`–`72`）：`MKFS`、`STATFS`、`CD`、`MKDIR`、`RMDIR`、`LS`
   - 任务二（`73`–`78`）：`TOUCH`、`CAT`、`OPEN`、`READ`、`WRITE`、`CLOSE`
   - A-core（`79`–`81`）：`LN`、`RM`、`LSEEK`
+  - C-core（`82`）：`VM_APPLY`
 - `init_fs()` 挂载在主核撤离低地址恒等映射之后、`init_pcb()` 启动 `shell` 之前，便于在运行态虚拟内存环境下统一验证磁盘读写。[内核 FS 头文件](include/os/fs.h) · [内核 FS 骨架](kernel/fs/fs.c) · [内核调用号](arch/riscv/include/asm/unistd.h) · [用户库调用号](tiny_libc/include/syscall.h) · [用户态接口](tiny_libc/include/unistd.h) · [用户态封装](tiny_libc/syscall.c)
 
 ## 开发进度
@@ -45,4 +54,5 @@ inode 的时间字段使用内核 tick，创建时初始化，文件成功写入
 | 任务一 | 磁盘布局与元数据结构、`init_fs`/`mkfs`/`statfs`、目录操作（`cd`/`mkdir`/`rmdir`/`ls`）与 shell 命令 | 已完成 |
 | 任务二 | 文件描述符表、`touch`/`cat`/`open`/`read`/`write`/`close`、`rwfile.c` 与重启持久化验证 | 已完成 |
 | A-core | 多级目录与相对路径、`ln`/`ls -l`/`rm`、间接索引大文件（≥ 128 MiB 空洞）与 `lseek` | 已完成 |
-| 任务三 & C-core | 页缓存与 dentry 哈希表、`write back`/`write through` 与 `/proc/sys/vm`、对比评测、互测与扩展功能 | 待实现 |
+| 任务三 | 页缓存、定时刷盘、写穿与写回、`/proc/sys/vm` 与 T7 冷启动验证 | 已实现 |
+| C-core 后续 | 大目录、dentry 哈希、对比评测与扩展功能 | 待完善 |

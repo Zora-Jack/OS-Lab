@@ -135,6 +135,7 @@ _Static_assert(sizeof(dentry_t) == FS_DENTRY_SIZE, "dentry_t must be exactly 64 
 /* Kernel filesystem initialization (called at boot before starting shell) */
 int init_fs(void);
 int fs_cache_flush_all(void);
+bool fs_writeback_due(void);
 void fs_close_all_for_process(pid_t pid);
 
 extern cache_policy_t page_cache_policy;
@@ -143,23 +144,24 @@ extern uint32_t write_back_freq;
 
 /* Task 1: physical filesystem & directory syscalls */
 int do_mkfs(void);
+int do_vm_apply(void);
 long do_statfs(int mode);
-int do_cd(char *path);
-int do_mkdir(char *path);
-int do_rmdir(char *path);
-int do_ls(char *path, int option);
+int do_cd(const char *path);
+int do_mkdir(const char *path);
+int do_rmdir(const char *path);
+int do_ls(const char *path, int option);
 
 /* Task 2: file operation syscalls */
-int do_touch(char *path);
-int do_cat(char *path);
-int do_fopen(char *path, int mode);
-int do_fread(int fd, char *buff, int length);
-int do_fwrite(int fd, char *buff, int length);
+int do_touch(const char *path);
+int do_cat(const char *path);
+int do_fopen(const char *path, int mode);
+int do_fread(int fd, void *buff, int length);
+int do_fwrite(int fd, const void *buff, int length);
 int do_fclose(int fd);
 
 /* A-core: hard link, unlink, lseek syscalls */
-int do_ln(char *src_path, char *dst_path);
-int do_rm(char *path);
+int do_ln(const char *src_path, const char *dst_path);
+int do_rm(const char *path);
 int do_lseek(int fd, int offset, int whence);
 
 #endif /* __INCLUDE_OS_FS_H__ */

@@ -238,6 +238,7 @@ static void init_syscall(void)
     syscall[SYSCALL_FS_CLOSE]  = (long(*)())do_fclose;
     syscall[SYSCALL_FS_LN]     = (long(*)())do_ln;
     syscall[SYSCALL_FS_RM]     = (long(*)())do_rm;
+    syscall[SYSCALL_VM_APPLY]  = (long(*)())do_vm_apply;
     syscall[SYSCALL_FS_LSEEK]  = (long(*)())do_lseek;
 }
 /************************************************************/
@@ -374,6 +375,16 @@ int main(const task_info_t *boot_tasks,unsigned long boot_tasknum,
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi
         //enable_preempt();
         asm volatile("wfi");
+        /* Run disk I/O outside timer interrupt handling, serialized with FS calls. */
+        if (hartid == 0) {
+            disable_interrupt();
+            lock_kernel();
+            if (fs_writeback_due() && fs_cache_flush_all() < 0) {
+                printk("[FS] Periodic writeback failed, will retry\n");
+            }
+            unlock_kernel();
+            enable_interrupt();
+        }
     }
 
     return 0;

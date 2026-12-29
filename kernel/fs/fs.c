@@ -35,12 +35,12 @@ typedef struct fs_cache_pool
 
 static superblock_t sb;
 static int fs_mounted = 0;
-static uint32_t cwd_ino = 0;
 static fs_cache_pool_t *cache_pool = NULL;
 static uint32_t cache_used = 0;
 
 cache_policy_t page_cache_policy = CACHE_WRITE_BACK;
 uint32_t write_back_freq = DEFAULT_WRITE_BACK_FREQ;
+static uint64_t dirty_since;
 
 /* Page cache statistics */
 static uint64_t cache_read_hits = 0;
@@ -127,9 +127,9 @@ static void fs_cache_print_stats(void)
     printk("[CACHE] write hits=%lu misses=%lu hit_rate=%lu%%\n",
            cache_write_hits, cache_write_misses,
            cache_hit_rate(cache_write_hits, cache_write_misses));
-    printk("[CACHE] policy=%s dirty=%u writebacks=%lu\n",
+    printk("[CACHE] policy=%s dirty=%u writebacks=%lu freq=%us\n",
            page_cache_policy == CACHE_WRITE_BACK ? "write back" : "write through",
-           fs_cache_dirty_count(), cache_writeback_count);
+           fs_cache_dirty_count(), cache_writeback_count, write_back_freq);
 }
 
 static void fs_cache_reset(void)
@@ -145,6 +145,7 @@ static void fs_cache_reset(void)
            sizeof(cache_pool->entries));
 
     cache_used = 0;
+    dirty_since = 0;
     fs_cache_reset_stats();
 }
 
@@ -286,12 +287,21 @@ static int fs_cache_flush_slot(uint32_t slot){
     return 0;
 }
 
+/* Called with the kernel lock held. Only the first dirty write starts the clock. */
+bool fs_writeback_due(void)
+{
+    return fs_mounted && page_cache_policy == CACHE_WRITE_BACK && dirty_since &&
+           time_base && get_ticks() - dirty_since >= time_base * write_back_freq;
+}
+
 /* 写回全部脏页，最后写回主备超级块 */
 int fs_cache_flush_all(void)
 {
     if (cache_pool == NULL){
         return -1;
     }
+    /* On I/O failure keep dirty pages, but avoid retrying on every timer tick. */
+    if (dirty_since) dirty_since = get_ticks();
 
     /* 第一阶段：普通块及其他元数据 */
     for (uint32_t i = 0; i < cache_used; i++){
@@ -332,6 +342,7 @@ int fs_cache_flush_all(void)
         }
     }
 
+    dirty_since = 0;
     return 0;
 }
 
@@ -441,6 +452,7 @@ static int fs_write_back(uint32_t block_no,
 
     /* 3. 最新数据尚未落盘 */
     cache_pool->entries[slot].dirty = 1;
+    if (!dirty_since) dirty_since = get_ticks();
 
     return 0;
 }
@@ -964,7 +976,7 @@ static int path_lookup(const char *path, uint32_t *out_ino)
         return -1;
     }
 
-    uint32_t cur_ino = (path[0] == '/') ? FS_ROOT_INO : cwd_ino;
+    uint32_t cur_ino = (path[0] == '/') ? FS_ROOT_INO : current_thread->process->cwd_ino;
     const char *p = path;
 
     while (*p != '\0') {
@@ -1028,7 +1040,7 @@ static int path_resolve_parent(const char *path, uint32_t *parent_ino, char *lea
     leaf_name[leaf_len] = '\0';
 
     if (slash < 0) {
-        *parent_ino = cwd_ino;
+        *parent_ino = current_thread->process->cwd_ino;
     } else if (slash == 0) {
         *parent_ino = FS_ROOT_INO;
     } else {
@@ -1050,6 +1062,105 @@ static int path_resolve_parent(const char *path, uint32_t *parent_ino, char *lea
     return 0;
 }
 
+
+#define VM_PATH "/proc/sys/vm"
+#define VM_DEFAULT "page_cache_policy = write back\nwrite_back_freq = 30\n"
+
+static const char *skip_spaces(const char *p)
+{
+    while (*p == ' ' || *p == '\t' || *p == '\r') p++;
+    return p;
+}
+
+static const char *vm_value(const char *p, const char *key)
+{
+    p = skip_spaces(p);
+    int n = strlen(key);
+    if (strncmp(p, key, n) != 0) return NULL;
+    p = skip_spaces(p + n);
+    if (*p != '=') return NULL;
+    return skip_spaces(p + 1);
+}
+
+static int parse_vm_config(const char *text, cache_policy_t *policy, uint32_t *freq)
+{
+    const char *p = vm_value(text, "page_cache_policy");
+    if (!p) return -1;
+    if (strncmp(p, "write back", 10) == 0) {
+        *policy = CACHE_WRITE_BACK;
+        p += 10;
+    } else if (strncmp(p, "write through", 13) == 0) {
+        *policy = CACHE_WRITE_THROUGH;
+        p += 13;
+    } else {
+        return -1;
+    }
+    p = skip_spaces(p);
+    if (*p != '\n') return -1;
+    p = vm_value(p + 1, "write_back_freq");
+    if (!p) return -1;
+    uint32_t seconds = 0;
+    while (*p >= '0' && *p <= '9') {
+        uint32_t digit = *p++ - '0';
+        if (seconds > (UINT32_MAX - digit) / 10U) return -1;
+        seconds = seconds * 10 + digit;
+    }
+    /* Shorter replacements can pad the old tail with whitespace. */
+    p = skip_spaces(p);
+    while (*p == '\n') p = skip_spaces(p + 1);
+    if (!seconds || *p) return -1;
+    *freq = seconds;
+    return 0;
+}
+
+int do_vm_apply(void)
+{
+    uint32_t ino;
+    inode_t vm;
+    if (!fs_mounted || path_lookup(VM_PATH, &ino) < 0 ||
+        read_inode(ino, &vm) < 0 || vm.type != INODE_FILE ||
+        vm.size == 0 || vm.size >= FS_BLOCK_SIZE || !vm.direct[0] ||
+        fs_read_block(vm.direct[0], data_buf) < 0) {
+        return -1;
+    }
+    /* Parse a complete snapshot without consuming a user fd or kernel stack page. */
+    data_buf[vm.size] = '\0';
+    cache_policy_t policy;
+    uint32_t freq;
+    if (strlen((char *)data_buf) != vm.size ||
+        parse_vm_config((char *)data_buf, &policy, &freq) < 0) {
+        return -1;
+    }
+    if (page_cache_policy == CACHE_WRITE_BACK && policy == CACHE_WRITE_THROUGH &&
+        fs_cache_flush_all() < 0) {
+        return -1;
+    }
+    page_cache_policy = policy;
+    write_back_freq = freq;
+    return 0;
+}
+
+/* Provision a fresh or pre-C-core disk without overwriting an existing file. */
+static int init_vm_config(void)
+{
+    uint32_t ino;
+    if (path_lookup("/proc", &ino) < 0 && do_mkdir("/proc") < 0) return -1;
+    if (path_lookup("/proc/sys", &ino) < 0 && do_mkdir("/proc/sys") < 0) return -1;
+    if (path_lookup(VM_PATH, &ino) == 0) {
+        if (do_vm_apply() < 0) {
+            printk("[FS] Cannot apply /proc/sys/vm, keeping current settings\n");
+        }
+        return 0;
+    }
+    if (do_touch(VM_PATH) < 0) return -1;
+    int fd = do_fopen(VM_PATH, O_WRONLY);
+    if (fd < 0) return -1;
+    int n = do_fwrite(fd, VM_DEFAULT, sizeof(VM_DEFAULT) - 1);
+    if (do_fclose(fd) < 0 || n != sizeof(VM_DEFAULT) - 1) return -1;
+    return fs_cache_flush_all();
+}
+
+static int format_fs(void);
 
 int init_fs(void)
 {
@@ -1076,7 +1187,7 @@ int init_fs(void)
             block_buf,
             sizeof(superblock_t));
         if (sb.magic != FS_MAGIC || sb.check_sum != calc_sb_checksum(&sb)) {
-            return do_mkfs();
+            return format_fs();
         } else {
             if (fs_write_block(FS_SB_OFFSET, block_buf) < 0){
                 printk("[FS] Failed to restore primary superblock.\n");
@@ -1085,8 +1196,12 @@ int init_fs(void)
         }
     }
     memset(fdesc_array, 0, sizeof(fdesc_array));
-    cwd_ino = sb.root_ino;
+    current_thread->process->cwd_ino = sb.root_ino;
     fs_mounted = 1;
+    if (init_vm_config() < 0) {
+        /* An older disk may already have an unrelated file named /proc. */
+        printk("[FS] Cannot provision /proc/sys/vm, preserving existing filesystem\n");
+    }
     printk("[FS] Mounted existing filesystem (used blocks: %u/%u, used inodes: %u/%u).\n",
            sb.used_blocks, sb.fs_total_blocks, sb.used_inodes, sb.total_inodes);
 
@@ -1095,10 +1210,15 @@ int init_fs(void)
 
 int do_mkfs(void)
 {
-
-    if (fs_cache_init() < 0){
-        return -1;
+    if (!fs_mounted) {
+        return init_fs();
     }
+    printk("[FS] Reusing mounted filesystem.\n");
+    return (int)do_statfs(0);
+}
+
+static int format_fs(void)
+{
 
     fs_mounted = 0;
     fs_cache_reset();
@@ -1208,8 +1328,12 @@ int do_mkfs(void)
     if (fs_sync_superblock() < 0) goto failed;
 
     memset(fdesc_array, 0, sizeof(fdesc_array));
-    cwd_ino = FS_ROOT_INO;
+    current_thread->process->cwd_ino = FS_ROOT_INO;
     fs_mounted = 1;
+    if (init_vm_config() < 0) {
+        fs_mounted = 0;
+        return -1;
+    }
     printk("[FS] Initialize filesystem finished!\n");
     return 0;
 
@@ -1278,7 +1402,6 @@ long do_statfs(int mode)
            disk_sb.backup_sb_offset);
     printk("block size : %uB, inode entry size : %uB, dir entry size : %uB\n",
            disk_sb.block_size, disk_sb.inode_size, disk_sb.dentry_size);
-    fs_cache_print_stats();
     return 0;
 }
 
@@ -1299,7 +1422,7 @@ static int ls_print_entry(const dentry_t *ent, int option)
     return 0;
 }
 
-int do_cd(char *path)
+int do_cd(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1315,11 +1438,11 @@ int do_cd(char *path)
         return -1;
     }
 
-    cwd_ino = target_ino;
+    current_thread->process->cwd_ino = target_ino;
     return 0;
 }
 
-int do_mkdir(char *path)
+int do_mkdir(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1392,7 +1515,7 @@ int do_mkdir(char *path)
     return 0;
 }
 
-int do_rmdir(char *path)
+int do_rmdir(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1418,7 +1541,7 @@ int do_rmdir(char *path)
     }
 
     uint32_t target_ino = child_d.ino;
-    if (target_ino == FS_ROOT_INO || target_ino == cwd_ino) {
+    if (target_ino == FS_ROOT_INO || process_uses_directory(target_ino)) {
         return -1;
     }
 
@@ -1456,15 +1579,15 @@ int do_rmdir(char *path)
     return free_inode(target_ino);
 }
 
-int do_ls(char *path, int option)
+int do_ls(const char *path, int option)
 {
-    if (!fs_mounted) {
+    if (!fs_mounted || (option != 0 && option != 1)) {
         return -1;
     }
 
     uint32_t target_ino;
     if (path == NULL || path[0] == '\0') {
-        target_ino = cwd_ino;
+        target_ino = current_thread->process->cwd_ino;
     } else if (path_lookup(path, &target_ino) < 0) {
         return -1;
     }
@@ -1504,7 +1627,7 @@ int do_ls(char *path, int option)
     return 0;
 }
 
-int do_touch(char *path)
+int do_touch(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1552,7 +1675,7 @@ int do_touch(char *path)
     return 0;
 }
 
-int do_cat(char *path)
+int do_cat(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1596,7 +1719,7 @@ static fdesc_t *owned_fd(int fd, pid_t pid)
     return file->valid && file->owner_pid == pid ? file : NULL;
 }
 
-int do_fopen(char *path, int mode)
+int do_fopen(const char *path, int mode)
 {
     if (!fs_mounted) {
         return -1;
@@ -1630,7 +1753,7 @@ int do_fopen(char *path, int mode)
     return -1;
 }
 
-int do_fread(int fd, char *buff, int length)
+int do_fread(int fd, void *buff, int length)
 {
     fdesc_t *fdesc = owned_fd(fd, do_getpid());
     if (!fdesc || fdesc->mode == O_WRONLY || length < 0 || (!buff && length)) {
@@ -1666,9 +1789,9 @@ int do_fread(int fd, char *buff, int length)
             break;
         }
         if (blk == 0) {
-            memset(buff + sum, 0, (uint32_t)chunk);
+            memset((uint8_t *)buff + sum, 0, (uint32_t)chunk);
         } else {
-            memcpy((uint8_t *)(buff + sum), data_buf + off, (uint32_t)chunk);
+            memcpy((uint8_t *)buff + sum, data_buf + off, (uint32_t)chunk);
         }
         fdesc->r_pos += (uint64_t)chunk;
         sum += chunk;
@@ -1679,7 +1802,24 @@ int do_fread(int fd, char *buff, int length)
     return sum;
 }
 
-int do_fwrite(int fd, char *buff, int length)
+/* A complete two-line configuration replaces the old text even when shorter.
+ * All other writes (including partial updates) retain ordinary file semantics. */
+static bool replaces_vm_text(const inode_t *inode, const char *text, int len)
+{
+    if (inode->size >= FS_BLOCK_SIZE || (uint64_t)len >= inode->size ||
+        len < 17 || strncmp(text, "page_cache_policy", 17) != 0) {
+        return false;
+    }
+    int lines = 0;
+    for (int i = 0; i < len; ++i) {
+        if (text[i] == '\n') ++lines;
+    }
+    uint32_t ino;
+    return lines == 1 + (text[len - 1] == '\n') &&
+           path_lookup(VM_PATH, &ino) == 0 && inode->ino == ino;
+}
+
+int do_fwrite(int fd, const void *buff, int length)
 {
     fdesc_t *fdesc = owned_fd(fd, do_getpid());
     if (!fdesc || fdesc->mode == O_RDONLY || length < 0 || (!buff && length)) {
@@ -1714,7 +1854,7 @@ int do_fwrite(int fd, char *buff, int length)
                 break;
             }
         }
-        memcpy(data_buf + off, (const uint8_t *)(buff + sum), (uint32_t)chunk);
+        memcpy(data_buf + off, (const uint8_t *)buff + sum, (uint32_t)chunk);
         if (blk == 0) {
             if (inode_get_block(&inode, bidx, data_buf) < 0) break;
         } else if (fs_write_block(blk, data_buf) < 0) {
@@ -1732,7 +1872,8 @@ int do_fwrite(int fd, char *buff, int length)
     if (sum == 0) {
         return -1;
     }
-    if (pos > inode.size) {
+    if (pos > inode.size ||
+        (fdesc->w_pos == 0 && !length && replaces_vm_text(&inode, buff, sum))) {
         inode.size = pos;
     }
     inode.mtime = get_ticks();
@@ -1791,7 +1932,7 @@ void fs_close_all_for_process(pid_t pid)
     }
 }
 
-int do_ln(char *src_path, char *dst_path)
+int do_ln(const char *src_path, const char *dst_path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1835,7 +1976,7 @@ int do_ln(char *src_path, char *dst_path)
     return 0;
 }
 
-int do_rm(char *path)
+int do_rm(const char *path)
 {
     if (!fs_mounted) {
         return -1;
@@ -1861,7 +2002,7 @@ int do_rm(char *path)
     }
 
     uint32_t target_ino = child_d.ino;
-    if (target_ino == FS_ROOT_INO || target_ino == cwd_ino) {
+    if (target_ino == FS_ROOT_INO) {
         return -1;
     }
 
