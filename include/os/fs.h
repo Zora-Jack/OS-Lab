@@ -50,6 +50,7 @@ typedef enum
 #define FS_ROOT_INO           0U
 #define FS_DIRECT_BLOCKS      12U
 #define FS_PTRS_PER_BLOCK     (FS_BLOCK_SIZE / sizeof(uint32_t))
+#define FS_DIR_MAX_BLOCKS     (FS_DIRECT_BLOCKS + FS_PTRS_PER_BLOCK)
 #define FS_INIT_USED_BLOCKS   (FS_DATA_OFFSET + 2U)
 
 #define INODE_FREE            0U

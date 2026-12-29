@@ -54,6 +54,8 @@ static uint64_t cache_writeback_count = 0;
 
 static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
+/* Keep the current directory's index separate from inode_get_block's scratch pages. */
+static uint32_t dir_index_buf[FS_PTRS_PER_BLOCK] __attribute__((aligned(4096)));
 static fdesc_t fdesc_array[NUM_FDESCS];
 static uint8_t data_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t ind1_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
@@ -849,19 +851,49 @@ static int inode_free_all_blocks(inode_t *inode){
     return 0;
 }
 
+/* One index read per scan under the kernel lock. Holes may precede live blocks. */
+static int dir_load_index(const inode_t *dir)
+{
+    if (dir->type != INODE_DIR || dir->indirect2 || dir->indirect3) {
+        return -1;
+    }
+    if (!dir->indirect1) {
+        return FS_DIRECT_BLOCKS;
+    }
+    if (fs_read_block(dir->indirect1, dir_index_buf) < 0) {
+        return -1;
+    }
+    return FS_DIR_MAX_BLOCKS;
+}
+
+static uint32_t dir_block_at(const inode_t *dir, uint32_t bidx)
+{
+    if (bidx < FS_DIRECT_BLOCKS) {
+        return dir->direct[bidx];
+    }
+    if (bidx < FS_DIR_MAX_BLOCKS && dir->indirect1) {
+        return dir_index_buf[bidx - FS_DIRECT_BLOCKS];
+    }
+    return 0;
+}
+
 /* Only a completed lookup can establish that a new name is available. */
 enum { DIR_NOT_FOUND = 1 };
 
-static int dir_lookup(const inode_t *dir_inode,const char *name,dentry_t *out){
-    for (int bidx=0;bidx<FS_DIRECT_BLOCKS;bidx++){
-        if (dir_inode->direct[bidx]!=0){
-            if (fs_read_block(dir_inode->direct[bidx], dir_buf) < 0) return -1;
-            dentry_t *entries = (dentry_t *)dir_buf;
-            for (int i=0;i<FS_DENTRIES_PER_BLOCK;i++){
-                if (entries[i].valid==1 && strcmp(entries[i].name,name)==0){
-                    memcpy((uint8_t *)out,(const uint8_t *)&entries[i],sizeof(dentry_t));
-                    return 0;
-                }
+static int dir_lookup(const inode_t *dir, const char *name, dentry_t *out)
+{
+    int limit = dir_load_index(dir);
+    if (limit < 0) return -1;
+
+    for (int bidx = 0; bidx < limit; bidx++) {
+        uint32_t blk = dir_block_at(dir, bidx);
+        if (!blk) continue;
+        if (fs_read_block(blk, dir_buf) < 0) return -1;
+        dentry_t *entries = (dentry_t *)dir_buf;
+        for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
+            if (entries[i].valid && strcmp(entries[i].name, name) == 0) {
+                *out = entries[i];
+                return 0;
             }
         }
     }
@@ -874,55 +906,115 @@ static int dir_add_entry(inode_t *dir_inode, const char *name, uint32_t child_in
     if (strlen(name) >= FS_MAX_NAME_LEN) {
         return -1;
     }
-    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
-        uint32_t blk = dir_inode->direct[bidx];
-        bool extended = blk == 0;
-        if (blk != 0) {
-            if (fs_read_block(blk, dir_buf) < 0) return -1;
-        } else {
-            memset(dir_buf, 0, FS_BLOCK_SIZE);
-            int allocated = inode_get_block(dir_inode, bidx, dir_buf);
-            if (allocated <= 0) return -1;
-            blk = (uint32_t)allocated;
-        }
+    int limit = dir_load_index(dir_inode);
+    if (limit < 0) return -1;
 
-        dentry_t *entries = (dentry_t *)dir_buf;
-        for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
-            if (entries[i].valid) {
-                continue;
-            }
-            entries[i].valid = 1;
-            strcpy(entries[i].name, name);
-            entries[i].ino = child_ino;
-            entries[i].type = type;
-            dir_inode->size += sizeof(dentry_t);
-            if (type == INODE_DIR) {
-                dir_inode->nlinks++;  /* Child's ".." entry. */
-            }
-            dir_inode->mtime = get_ticks();
-            if (fs_write_block(blk, dir_buf) < 0) {
-                if (extended) free_block(blk);
-                return -1;
-            }
-            if (write_inode(dir_inode->ino, dir_inode) < 0) {
-                /* Do not leave a name pointing to an inode the caller will free. */
-                entries[i].valid = 0;
-                int rc = extended ? free_block(blk) : fs_write_block(blk, dir_buf);
-                if (rc < 0) {
-                    printk("[FS] Failed to roll back directory inode %u\n", dir_inode->ino);
-                }
-                return -1;
-            }
-            return 0;
+    /* Prefer an existing slot to allocating a new block in an earlier hole. */
+    uint32_t free_bidx = limit;
+    uint32_t blk = 0;
+    uint32_t slot = 0;
+    dentry_t *entries = (dentry_t *)dir_buf;
+    for (int bidx = 0; bidx < limit; bidx++) {
+        uint32_t current = dir_block_at(dir_inode, bidx);
+        if (!current) {
+            if (free_bidx == (uint32_t)limit) free_bidx = bidx;
+            continue;
         }
+        if (fs_read_block(current, dir_buf) < 0) return -1;
+        for (slot = 0; slot < FS_DENTRIES_PER_BLOCK; slot++) {
+            if (!entries[slot].valid) {
+                blk = current;
+                break;
+            }
+        }
+        if (blk) break;
+    }
+
+    bool extended = !blk;
+    if (extended) {
+        if (free_bidx >= FS_DIR_MAX_BLOCKS) return -1;
+        memset(dir_buf, 0, FS_BLOCK_SIZE);
+        slot = 0;
+    }
+    entries[slot].valid = 1;
+    strcpy(entries[slot].name, name);
+    entries[slot].ino = child_ino;
+    entries[slot].type = type;
+
+    inode_t next = *dir_inode;
+    if (extended) {
+        int allocated = inode_get_block(&next, free_bidx, dir_buf);
+        if (allocated <= 0) return -1;
+        blk = (uint32_t)allocated;
+    } else if (fs_write_block(blk, dir_buf) < 0) {
+        return -1;
+    }
+    next.size += sizeof(dentry_t);
+    if (type == INODE_DIR) next.nlinks++;
+    next.mtime = get_ticks();
+    if (write_inode(next.ino, &next) == 0) {
+        *dir_inode = next;
+        return 0;
+    }
+
+    /* Restore the old mapping before returning any new blocks to the bitmap. */
+    if (!extended) {
+        entries[slot].valid = 0;
+        if (fs_write_block(blk, dir_buf) < 0) {
+            printk("[FS] Failed to restore directory inode %u\n", dir_inode->ino);
+        }
+    } else {
+        if (free_bidx >= FS_DIRECT_BLOCKS && dir_inode->indirect1 &&
+            fs_write_block(dir_inode->indirect1, dir_index_buf) < 0) {
+            printk("[FS] Failed to restore directory index %u\n", dir_inode->indirect1);
+            return -1;
+        }
+        free_block(blk);
+        if (!dir_inode->indirect1 && next.indirect1) free_block(next.indirect1);
     }
     return -1;
 }
 
+/* Detach an empty extension. Keep block zero ('.' and '..') for the directory. */
+static int dir_release_block(inode_t *dir, uint32_t bidx, uint32_t blk)
+{
+    inode_t next = *dir;
+    uint32_t index_to_free = 0;
+    if (bidx < FS_DIRECT_BLOCKS) {
+        next.direct[bidx] = 0;
+    } else {
+        dir_index_buf[bidx - FS_DIRECT_BLOCKS] = 0;
+        uint32_t i = 0;
+        while (i < FS_PTRS_PER_BLOCK && !dir_index_buf[i]) i++;
+        if (i == FS_PTRS_PER_BLOCK) {
+            index_to_free = next.indirect1;
+            next.indirect1 = 0;
+            next.allocated_blocks--;
+        } else if (fs_write_block(next.indirect1, dir_index_buf) < 0) {
+            return -1;
+        }
+    }
+    next.allocated_blocks--;
+    if (write_inode(next.ino, &next) < 0) {
+        if (bidx >= FS_DIRECT_BLOCKS && !index_to_free) {
+            dir_index_buf[bidx - FS_DIRECT_BLOCKS] = blk;
+            if (fs_write_block(dir->indirect1, dir_index_buf) < 0) {
+                printk("[FS] Failed to restore directory index %u\n", dir->indirect1);
+            }
+        }
+        return -1;
+    }
+    *dir = next;
+    if (free_block(blk) < 0) return -1;
+    return index_to_free ? free_block(index_to_free) : 0;
+}
+
 static int dir_remove_entry(inode_t *dir_inode, const char *name)
 {
-    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
-        uint32_t blk = dir_inode->direct[bidx];
+    int limit = dir_load_index(dir_inode);
+    if (limit < 0) return -1;
+    for (int bidx = 0; bidx < limit; bidx++) {
+        uint32_t blk = dir_block_at(dir_inode, bidx);
         if (!blk) {
             continue;
         }
@@ -947,14 +1039,7 @@ static int dir_remove_entry(inode_t *dir_inode, const char *name)
         dir_inode->size -= sizeof(dentry_t);
         dir_inode->mtime = get_ticks();
         if (used == 1 && bidx != 0) {
-            /* Release an empty extension and keep directory block pointers dense. */
-            for (uint32_t j = bidx + 1; j < FS_DIRECT_BLOCKS; j++) {
-                dir_inode->direct[j - 1] = dir_inode->direct[j];
-            }
-            dir_inode->direct[FS_DIRECT_BLOCKS - 1] = 0;
-            dir_inode->allocated_blocks--;
-            if (write_inode(dir_inode->ino, dir_inode) < 0) return -1;
-            return free_block(blk);
+            return dir_release_block(dir_inode, bidx, blk);
         }
         match->valid = 0;
         if (fs_write_block(blk, dir_buf) < 0) return -1;
@@ -1550,11 +1635,12 @@ int do_rmdir(const char *path)
         return -1;
     }
 
-    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
-        if (child.direct[bidx] == 0) {
-            continue;
-        }
-        if (fs_read_block(child.direct[bidx], dir_buf) < 0) return -1;
+    int limit = dir_load_index(&child);
+    if (limit < 0) return -1;
+    for (int bidx = 0; bidx < limit; bidx++) {
+        uint32_t blk = dir_block_at(&child, bidx);
+        if (!blk) continue;
+        if (fs_read_block(blk, dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
             if (entries[i].valid == 0) {
@@ -1571,11 +1657,7 @@ int do_rmdir(const char *path)
         return -1;
     }
 
-    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
-        if (child.direct[bidx] != 0) {
-            if (free_block(child.direct[bidx]) < 0) return -1;
-        }
-    }
+    if (inode_free_all_blocks(&child) < 0) return -1;
     return free_inode(target_ino);
 }
 
@@ -1607,11 +1689,12 @@ int do_ls(const char *path, int option)
         return 0;
     }
 
-    for (uint32_t bidx = 0; bidx < FS_DIRECT_BLOCKS; bidx++) {
-        if (target.direct[bidx] == 0) {
-            continue;
-        }
-        if (fs_read_block(target.direct[bidx], dir_buf) < 0) return -1;
+    int limit = dir_load_index(&target);
+    if (limit < 0) return -1;
+    for (int bidx = 0; bidx < limit; bidx++) {
+        uint32_t blk = dir_block_at(&target, bidx);
+        if (!blk) continue;
+        if (fs_read_block(blk, dir_buf) < 0) return -1;
         dentry_t *entries = (dentry_t *)dir_buf;
         for (uint32_t i = 0; i < FS_DENTRIES_PER_BLOCK; i++) {
             if (entries[i].valid == 0) {
