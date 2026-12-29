@@ -271,8 +271,10 @@ static void handle_statfs(int token_count, char *tokens[]){
         if (ret == 0) {
             printf("Cache statistics reset. Cached pages retained.\n");
         }
+    } else if (token_count == 2 && strcmp(tokens[1], "-s") == 0) {
+        ret = sys_cache_sync();
     } else {
-        printf("Usage: statfs [-c (cache counters) | -r (reset counters)]\n");
+        printf("Usage: statfs [-c (counters) | -r (reset counters) | -s (sync)]\n");
         return;
     }
     if (ret < 0){

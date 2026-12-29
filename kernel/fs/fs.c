@@ -39,12 +39,18 @@ static uint32_t cwd_ino = 0;
 static fs_cache_pool_t *cache_pool = NULL;
 static uint32_t cache_used = 0;
 
+cache_policy_t page_cache_policy = CACHE_WRITE_BACK;
+uint32_t write_back_freq = DEFAULT_WRITE_BACK_FREQ;
+
 /* Page cache statistics */
 static uint64_t cache_read_hits = 0;
 static uint64_t cache_read_misses = 0;
+static uint64_t cache_write_hits = 0;
+static uint64_t cache_write_misses = 0;
 
 static uint64_t disk_read_count = 0;
 static uint64_t disk_write_count = 0;
+static uint64_t cache_writeback_count = 0;
 
 static uint8_t block_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
 static uint8_t dir_buf[FS_BLOCK_SIZE] __attribute__((aligned(4096)));
@@ -86,17 +92,44 @@ static void fs_cache_reset_stats(void)
 {
     cache_read_hits = 0;
     cache_read_misses = 0;
+    cache_write_hits = 0;
+    cache_write_misses = 0;
     disk_read_count = 0;
     disk_write_count = 0;
+    cache_writeback_count = 0;
+}
+
+/* Dirty pages are live state, independent of the statistics window. */
+static uint32_t fs_cache_dirty_count(void)
+{
+    uint32_t dirty = 0;
+    for (uint32_t i = 0; i < cache_used; i++) {
+        const fs_cache_entry_t *entry = &cache_pool->entries[i];
+        if (entry->valid && entry->dirty) {
+            dirty++;
+        }
+    }
+    return dirty;
+}
+
+static uint64_t cache_hit_rate(uint64_t hits, uint64_t misses)
+{
+    uint64_t total = hits + misses;
+    return total ? hits * 100 / total : 0;
 }
 
 static void fs_cache_print_stats(void)
 {
-    uint64_t total = cache_read_hits + cache_read_misses;
-    uint64_t rate = total ? cache_read_hits * 100 / total : 0;
     printk("[CACHE] pages=%u/%u hits=%lu misses=%lu hit_rate=%lu%%\n",
-           cache_used, FS_CACHE_PAGES, cache_read_hits, cache_read_misses, rate);
+           cache_used, FS_CACHE_PAGES, cache_read_hits, cache_read_misses,
+           cache_hit_rate(cache_read_hits, cache_read_misses));
     printk("[CACHE] disk reads=%lu writes=%lu\n", disk_read_count, disk_write_count);
+    printk("[CACHE] write hits=%lu misses=%lu hit_rate=%lu%%\n",
+           cache_write_hits, cache_write_misses,
+           cache_hit_rate(cache_write_hits, cache_write_misses));
+    printk("[CACHE] policy=%s dirty=%u writebacks=%lu\n",
+           page_cache_policy == CACHE_WRITE_BACK ? "write back" : "write through",
+           fs_cache_dirty_count(), cache_writeback_count);
 }
 
 static void fs_cache_reset(void)
@@ -231,6 +264,77 @@ static int fs_cache_insert(uint32_t block_no,
     return (int)slot;
 }
 
+static int fs_cache_flush_slot(uint32_t slot){
+    if (cache_pool == NULL || slot >= cache_used){
+        return -1;
+    }
+
+    fs_cache_entry_t *entry = &cache_pool->entries[slot];
+
+    if (!entry->valid || !entry->dirty){
+        return 0;
+    }
+
+    if (disk_write_block(entry->block_no,cache_pool->data[slot])<0){
+        printk("[CACHE] Flush failed: slot=%u block=%u\n",
+               slot, entry->block_no);
+
+        return -1;
+    }
+    entry->dirty = 0;
+    cache_writeback_count++;
+    return 0;
+}
+
+/* 写回全部脏页，最后写回主备超级块 */
+int fs_cache_flush_all(void)
+{
+    if (cache_pool == NULL){
+        return -1;
+    }
+
+    /* 第一阶段：普通块及其他元数据 */
+    for (uint32_t i = 0; i < cache_used; i++){
+
+        fs_cache_entry_t *entry =
+            &cache_pool->entries[i];
+
+        if (!entry->valid || !entry->dirty){
+            continue;
+        }
+
+        if (entry->block_no == FS_SB_OFFSET ||
+            entry->block_no == FS_BACKUP_SB_OFFSET){
+
+            continue;
+        }
+
+        if (fs_cache_flush_slot(i) < 0){
+            return -1;
+        }
+    }
+
+    /* 第二阶段：备份超级块 */
+    int slot = fs_cache_lookup(FS_BACKUP_SB_OFFSET);
+
+    if (slot >= 0){
+        if (fs_cache_flush_slot((uint32_t)slot) < 0){
+            return -1;
+        }
+    }
+
+    /* 第三阶段：主超级块 */
+    slot = fs_cache_lookup(FS_SB_OFFSET);
+
+    if (slot >= 0){
+        if (fs_cache_flush_slot((uint32_t)slot) < 0){
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
 /* 文件系统统一块读取入口 */
 static int fs_read_block(uint32_t block_no, void *buf)
 {
@@ -257,25 +361,158 @@ static int fs_read_block(uint32_t block_no, void *buf)
     return 0;
 }
 
+/* Write Through：先写磁盘，再更新缓存 */
+static int fs_write_through(uint32_t block_no,
+                            const void *buf,
+                            int slot)
+{
+    if (disk_write_block(block_no, buf) < 0){
+        return -1;
+    }
+
+    /* Write Hit */
+    if (slot >= 0){
+
+        memcpy(cache_pool->data[slot],
+               (const uint8_t *)buf,
+               FS_BLOCK_SIZE);
+
+        cache_pool->entries[slot].dirty = 0;
+    }
+
+    /* Write Miss */
+    else if (fs_mounted &&
+             cache_pool != NULL &&
+             cache_used < FS_CACHE_PAGES){
+
+        int new_slot = fs_cache_insert(
+            block_no,
+            (const uint8_t *)buf
+        );
+
+        if (new_slot < 0){
+            printk("[CACHE] Failed to cache written block %u\n",
+                   block_no);
+        }
+    }
+
+    return 0;
+}
+
+
+/* Write Back：先更新缓存，延迟写回磁盘 */
+static int fs_write_back(uint32_t block_no,
+                         const void *buf,
+                         int slot)
+{
+    /* 1. Write Hit */
+    if (slot >= 0){
+
+        memcpy(cache_pool->data[slot],
+               (const uint8_t *)buf,
+               FS_BLOCK_SIZE);
+    }
+
+    /* 2. Write Miss */
+    else{
+
+        /* 缓存容量耗尽时安全降级 */
+        if (cache_used >= FS_CACHE_PAGES){
+
+            if (fs_cache_flush_all() < 0){
+                return -1;
+            }
+
+            return disk_write_block(block_no, buf);
+        }
+
+        slot = fs_cache_insert(
+            block_no,
+            (const uint8_t *)buf
+        );
+
+        if (slot < 0){
+            printk("[CACHE] Write-back insert failed: block=%u\n",
+                   block_no);
+
+            return -1;
+        }
+    }
+
+    /* 3. 最新数据尚未落盘 */
+    cache_pool->entries[slot].dirty = 1;
+
+    return 0;
+}
+
 /* 文件系统统一块写入入口 */
 static int fs_write_block(uint32_t block_no,
                           const void *buf)
 {
-    if (block_no >= FS_TOTAL_BLOCKS || buf == NULL){
-        printk("[FS] Invalid write: block=%u buf=0x%lx\n", block_no, (uintptr_t)buf);
-        return -1;
-    }
-    if (disk_write_block(block_no, buf) < 0){
-        return -1;
-    }
-    int slot = fs_cache_lookup(block_no);
-    if (slot >= 0){
-        memcpy(cache_pool->data[slot],
-            (const uint8_t *)buf,
-            FS_BLOCK_SIZE);
+    /* 1. 参数检查 */
+    if (block_no >= FS_TOTAL_BLOCKS ||
+        buf == NULL){
 
-        cache_pool->entries[slot].dirty = 0;
+        printk("[FS] Invalid write: block=%u buf=0x%lx\n",
+               block_no,
+               (uintptr_t)buf);
+
+        return -1;
     }
+
+    /* 2. 查询缓存 */
+    int slot = fs_cache_lookup(block_no);
+
+    int ret;
+
+    /* 3. 初始化和格式化阶段强制同步写盘 */
+    if (!fs_mounted || cache_pool == NULL){
+
+        return fs_write_through(
+            block_no, buf, slot
+        );
+    }
+
+    /* 4. 根据当前缓存策略执行写入 */
+    switch (page_cache_policy){
+
+        case CACHE_WRITE_THROUGH:
+
+            ret = fs_write_through(
+                block_no, buf, slot
+            );
+
+            break;
+
+        case CACHE_WRITE_BACK:
+
+            ret = fs_write_back(
+                block_no, buf, slot
+            );
+
+            break;
+
+        default:
+
+            printk("[CACHE] Invalid cache policy: %d\n",
+                   page_cache_policy);
+
+            return -1;
+    }
+
+    /* 5. 失败的写入不计入成功写缓存统计 */
+    if (ret < 0){
+        return -1;
+    }
+
+    /* 6. 使用插入前的查询结果进行统计 */
+    if (slot >= 0){
+        cache_write_hits++;
+    }
+    else{
+        cache_write_misses++;
+    }
+
     return 0;
 }
 
@@ -997,6 +1234,14 @@ long do_statfs(int mode)
     if (mode == 3) {
         fs_cache_reset_stats();
         return 0;
+    }
+    if (mode == 4) {
+        uint64_t before = cache_writeback_count;
+        int ret = fs_cache_flush_all();
+        printk("[CACHE] Sync %s: flushed=%lu remaining=%u\n",
+               ret < 0 ? "failed" : "complete",
+               cache_writeback_count - before, fs_cache_dirty_count());
+        return ret;
     }
 
     superblock_t disk_sb;

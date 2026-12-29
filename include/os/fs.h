@@ -13,6 +13,16 @@
 #define SEEK_CUR 1
 #define SEEK_END 2
 
+/* Project 6 Task 3: page cache policy */
+typedef enum
+{
+    CACHE_WRITE_THROUGH = 0,
+    CACHE_WRITE_BACK = 1
+
+} cache_policy_t;
+
+#define DEFAULT_WRITE_BACK_FREQ 30U
+
 #define FS_MAGIC              0x1234ABCDU
 #define FS_START_SECTOR       1048576U
 #define FS_BLOCK_SIZE         4096U
@@ -124,7 +134,12 @@ _Static_assert(sizeof(dentry_t) == FS_DENTRY_SIZE, "dentry_t must be exactly 64 
 
 /* Kernel filesystem initialization (called at boot before starting shell) */
 int init_fs(void);
+int fs_cache_flush_all(void);
 void fs_close_all_for_process(pid_t pid);
+
+extern cache_policy_t page_cache_policy;
+extern uint32_t write_back_freq;
+
 
 /* Task 1: physical filesystem & directory syscalls */
 int do_mkfs(void);
