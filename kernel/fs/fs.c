@@ -855,6 +855,25 @@ static int inode_free_all_blocks(inode_t *inode){
     return 0;
 }
 
+/* Detach the old mapping before releasing any blocks. Keep all hard links
+ * and existing descriptors attached to the same inode. */
+static int inode_truncate_zero(inode_t *old)
+{
+    inode_t empty = *old;
+    memset(empty.direct, 0, sizeof(empty.direct));
+    empty.indirect1 = empty.indirect2 = empty.indirect3 = 0;
+    empty.size = empty.allocated_blocks = 0;
+    empty.mtime = empty.ctime = get_ticks();
+    if (write_inode(empty.ino, &empty) < 0) return -1;
+
+    /* Never restore pointers to blocks that may already have been freed. */
+    if (inode_free_all_blocks(old) < 0) {
+        printk("[FS] Truncated inode %u but failed to release all blocks\n", empty.ino);
+        return -1;
+    }
+    return 0;
+}
+
 /* One index read per scan under the kernel lock. Holes may precede live blocks. */
 static int dir_load_index(const inode_t *dir)
 {
@@ -1831,7 +1850,11 @@ int do_fopen(const char *path, int mode)
     if (!fs_mounted) {
         return -1;
     }
-    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_RDWR) {
+    int access = mode & O_ACCMODE;
+    bool append = (mode & O_APPEND) != 0;
+    bool trunc = (mode & O_TRUNC) != 0;
+    if ((mode & ~(O_ACCMODE | O_APPEND | O_TRUNC)) || !access ||
+        (access == O_RDONLY && (append || trunc)) || (append && trunc)) {
         return -1;
     }
 
@@ -1848,9 +1871,12 @@ int do_fopen(const char *path, int mode)
     for (int i = 0; i < (int)NUM_FDESCS; i++) {
         fdesc_t *fdesc = &fdesc_array[i];
         if (fdesc->valid == 0) {
+            /* A full descriptor table must leave the file untouched. */
+            if (trunc && inode_truncate_zero(&target) < 0) return -1;
             *fdesc = (fdesc_t){
                 .ino = target_ino,
-                .mode = (uint16_t)mode,
+                .mode = (uint16_t)access,
+                .append = append,
                 .valid = 1,
                 .owner_pid = do_getpid(),
             };
@@ -1935,19 +1961,17 @@ int do_fwrite(int fd, const void *buff, int length)
     if (length == 0) {
         return 0;
     }
-    /* A successful write must leave an offset representable by sys_lseek. */
-    if (fdesc->w_pos >= INT32_MAX) {
-        return -1;
-    }
-    length = MIN(length, (int)(INT32_MAX - fdesc->w_pos));
-
     inode_t inode;
     if (read_inode(fdesc->ino, &inode) < 0) {
         return -1;
     }
 
+    /* The kernel lock covers both EOF selection and the inode update. */
+    uint64_t pos = fdesc->append ? inode.size : fdesc->w_pos;
+    if (pos >= INT32_MAX) return -1;
+    length = MIN(length, (int)(INT32_MAX - pos));
+
     int sum = 0;
-    uint64_t pos = fdesc->w_pos;
     while (length > 0) {
         uint32_t bidx = (uint32_t)(pos / FS_BLOCK_SIZE);
         uint32_t off = (uint32_t)(pos % FS_BLOCK_SIZE);

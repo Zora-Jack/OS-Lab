@@ -7,6 +7,9 @@
 #define O_RDONLY 1
 #define O_WRONLY 2
 #define O_RDWR   3
+#define O_ACCMODE 0x0003
+#define O_APPEND  0x0100
+#define O_TRUNC   0x0200
 
 /* lseek whence options (keep in sync with tiny_libc/include/unistd.h) */
 #define SEEK_SET 0
@@ -122,6 +125,7 @@ typedef struct fdest
     uint16_t valid;
     pid_t owner_pid;
     bool unlinked;      /* Last directory entry removed, fd still usable. */
+    bool append;        /* Resolve EOF on every write through this descriptor. */
     uint64_t r_pos;
     uint64_t w_pos;
     uint64_t cur_pos;   /* SEEK_CUR follows the last successful read, write or seek. */

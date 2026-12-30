@@ -57,6 +57,7 @@ static void handle_mkdir(int token_count,char *tokens[]);
 static void handle_rmdir(int token_count,char *tokens[]);
 static void handle_ls(int token_count,char *tokens[]);
 static void handle_cat(int token_count,char *tokens[]);
+static void handle_echo(int token_count, char *tokens[]);
 static void handle_touch(int token_count,char *tokens[]);
 static void handle_ln(int token_count,char *tokens[]);
 static void handle_rm(int token_count,char *tokens[]);
@@ -89,6 +90,7 @@ static const command_t commands[] = {
     {"ls",handle_ls},
     {"touch",handle_touch},
     {"cat",handle_cat},
+    {"echo",handle_echo},
     {"ln",handle_ln},
     {"rm",handle_rm}
 };
@@ -373,6 +375,56 @@ static void handle_cat(int token_count, char *tokens[]){
     }
 }
 
+/* Split only echo's arguments at > or >>. Validate the entire command before
+ * opening the destination, since O_TRUNC takes effect during open. */
+static void handle_echo(int token_count, char *tokens[])
+{
+    char line[MAX_BUFFER];
+    int len = 0;
+    const char *path = NULL;
+    int flags = 0;
+
+    for (int i = 1; i < token_count; ++i) {
+        const char *p = tokens[i];
+        if (*p != '>' && len) line[len++] = ' ';
+        while (*p && *p != '>') line[len++] = *p++;
+        if (!*p) continue;
+
+        ++p;
+        flags = O_TRUNC;
+        if (*p == '>') {
+            flags = O_APPEND;
+            ++p;
+        }
+        if (!*p && i + 1 < token_count) p = tokens[++i];
+        path = p;
+        while (*p && *p != '>') ++p;
+        if (i != token_count - 1 || *p || p == path || p[-1] == '/') {
+            printf("Usage: echo [text ...] [> file | >> file]\n");
+            return;
+        }
+    }
+
+    /* Rejoining words cannot exceed the input line, which also held "echo ". */
+    line[len++] = '\n';
+    line[len] = '\0';
+    if (!path) {
+        printf("%s", line);
+        return;
+    }
+
+    int fd = sys_open(path, O_WRONLY | flags);
+    if (fd < 0 && sys_touch(path) == 0)
+        fd = sys_open(path, O_WRONLY | flags);
+    if (fd < 0) {
+        printf("echo: cannot open %s\n", path);
+        return;
+    }
+    int written = sys_write(fd, line, len);
+    sys_close(fd);
+    if (written != len) printf("echo: write failed for %s\n", path);
+}
+
 static void handle_ln(int token_count, char *tokens[]){
     if (token_count != 3){
         printf("Usage: ln <src> <dst>\n");
@@ -404,6 +456,7 @@ int main(void)
     int len=0;
     while (1)
     {
+        int overflow = 0;
         // TODO [P3-task1]: call syscall to read UART port
         while (1) {
             int ch = sys_getchar();
@@ -427,6 +480,8 @@ int main(void)
                     buffer[len++] = ch;
                     buffer[len] = '\0';
                     printf("%c", ch);
+                } else {
+                    overflow = 1;
                 }
             }
         }
@@ -436,7 +491,9 @@ int main(void)
         // note: backspace maybe 8('\b') or 127(delete)
 
         // TODO [P3-task1]: ps, exec, kill, clear    
-        handle_command(buffer);
+        /* Never redirect to a pathname silently cut short by the input limit. */
+        if (overflow) printf("Command too long\n");
+        else handle_command(buffer);
         /************************************************************/
         /* Do not touch this comment. Reserved for future projects. */
         /************************************************************/   

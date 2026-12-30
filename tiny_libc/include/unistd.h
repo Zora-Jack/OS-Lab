@@ -89,6 +89,9 @@ int sys_net_recv_port(void *rxbuffer,int pkt_num,int *pkt_lens,int port);
 #define O_RDONLY 1
 #define O_WRONLY 2
 #define O_RDWR   3
+#define O_ACCMODE 0x0003
+#define O_APPEND  0x0100
+#define O_TRUNC   0x0200
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
