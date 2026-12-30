@@ -2,7 +2,7 @@
 
 `Project6` 基于 `Project5`（`1f733c5`）创建。当前实现基础文件系统、A-core、读写缓存、定时刷盘和统一接口中的动态策略切换。
 
-[Project 6 设计评审文档](docs/review/project6-design-review.md)
+[Project 6 实板测试手册](docs/board/project6.md) · [Project 6 设计评审文档](docs/review/project6-design-review.md)
 
 ## C-core 新增功能
 
@@ -24,6 +24,26 @@ Shell 支持 `echo Hello > note` 覆盖写入和 `echo World >> note` 追加写�
 - `mkfs` 会复用已有的有效文件系统。启动时自动为新盘或缺少配置的旧盘创建 `/proc/sys/vm`。新盘默认使用写回策略，周期为 30 秒。
 - 从偏移 0 写入完整的两行配置，例如 `page_cache_policy = write through` 和 `write_back_freq = 10`，每行以换行结束。检查写入字节数后调用 `sys_vm_apply()`。解析失败或从写回切换写穿时刷盘失败会返回 -1，保留原策略和周期。写回期间从首个脏页开始计时，由主核空闲线程执行到期刷盘。
 - `statfs -c` 显示当前策略、周期及缓存状态，`statfs -r` 只重置计数，`statfs -s` 手动刷盘。普通重启前需要保存数据时先刷盘。T7 必须遵循[互测手册](test/test_project6/test_ccore_README.md)的冷启动验证流程，在切换后到中断前不能手动同步。
+
+## P6 互测与问题修复
+
+在教学 OS 的 Shell 中执行 `exec p6_mutual_test`。程序使用专用目录 `/mt_p6`，开始和结束时都会清理其中的已知测试文件。七项检查覆盖非对齐读写、反复分配与回收、错误处理、多级路径、硬链接、128 MiB 稀疏文件，以及当前缓存策略下的数据和目录项一致性。成功时显示 `[Summary] 7/7 PASS, cleanup PASS`，无需重启。
+
+### 写入 VM 配置后策略未生效
+
+原版 [p6_mutual_test](test/test_project6/p6_mutual_test.c) 的第 7 项写入 `/proc/sys/vm` 后只回读字符串，没有调用 `sys_vm_apply()`。文件里出现 `write through` 时，内核仍可能按 `write back` 运行。此时断电后丢失标记文件，无法据此判断写穿是否可靠。
+
+现在第 7 项沿用当前策略，重复五轮跨块覆盖、建立硬链接、删除原名、通过别名校验内容和目录创建删除。已移除 VM 配置改写、断电标记及旧的 `verify`、`clean` 子命令。需要验证 WB 切换到 WT 时的脏页写回，请按 [test_ccore T7 流程](test/test_project6/test_ccore_README.md) 操作。该流程显式应用配置并在冷启动后检查持久化结果。
+
+### 多个 LOAD 段导致应用内存映射不足
+
+P3 引入 `mem_size` 时，[createimage.c](tools/createimage.c) 在遍历每个 `PT_LOAD` 时直接赋值 `p_memsz`，只保留了最后一段的长度。复建当时的提交 `1e7930a` 后，15 个用户程序均为单段，旧算法恰好算对。P4 起，[加载器](kernel/loader/loader.c) 按 `mem_size` 逐页建立映射，少算的空间会导致部分 BSS 缺少初始映射。
+
+原版互测程序的第二段从 `0x16000` 开始，恰好落在 4 KiB 页边界。程序入口为 `0x10000`，第二段长 `0x6050`，所以实际跨度为 `0x16000 - 0x10000 + 0x6050 = 0xc050`。旧值 `0x6050` 只覆盖 7 页，完整映射需要 13 页。
+
+打包时现在跳过空段，检查各段起点和结束位置是否在任务槽内，取所有有效段的 `(p_vaddr - e_entry) + p_memsz` 最大值作为 `mem_size`。镜像仍顺序存放各段的文件内容，段间存在虚拟地址空洞的布局尚需单独处理。
+
+**验证结果**　双核 QEMU 中连续运行两次互测，均通过 7 项并清理成功。第一轮前后，`cat /proc/sys/vm` 和 `statfs -c` 均显示写回策略、周期 30 秒。删去策略测试后重新链接的程序只有一个 LOAD 段，因此另外用原版双段 ELF 验证打包结果，任务表中 `app_size = 0x604c`、`mem_size = 0xc050`。已有磁盘镜像不会随源码自动更新，重新打包前请备份需要保留的文件系统数据。
 
 ## A-core 回归测试
 

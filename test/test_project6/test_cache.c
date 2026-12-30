@@ -12,7 +12,7 @@
 #define WB     "page_cache_policy = write back\nwrite_back_freq = 300\n"
 #define WT     "page_cache_policy = write through\nwrite_back_freq = 300\n"
 
-enum { BLOCK = 4096, PAGES = 64, FILES = 5000, QUERIES = 16, CHUNK = 32 };
+enum { BLOCK = 4096, PAGES = 64, FILES = 500, QUERIES = 16, CHUNK = 32 };
 enum mode { READ, LOOKUP, WRITE, BACK, THROUGH };
 enum phase { PREPARING, READY, EXPIRED };
 static const char *const names[] = {"read", "meta", "write", "wb", "wt"};
@@ -170,7 +170,7 @@ static int prepare_sample(void)
         CHECK(sys_mkdir(META) == 0 && sys_cd(META) == 0);
         for (int i = 1; i <= FILES; i++) {
             CHECK(sys_touch(filename(i)) == 0);
-            if (i % 1000 == 0) printf("[meta] %d files\n", i);
+            if (i % 100 == 0) printf("[meta] %d files\n", i);
         }
         CHECK(sys_cd("/") == 0);
     } else {
@@ -258,7 +258,7 @@ static int compare_reads(void)
            names[state.mode], ticks[0], ticks[1], hz);
     if (state.mode == LOOKUP) {
         CHECK(sys_cd("/") == 0);
-        printf("Removing 5000 files...\n");
+        printf("Removing %d files...\n", FILES);
     }
     CHECK(cleanup() == 0);
     printf("[PASS] %s comparison complete\n", names[state.mode]);

@@ -138,11 +138,20 @@ static void create_image(int nfiles, char *files[])
                 /* read program header */
                 read_phdr(&phdr, fp, ph, ehdr);
 
-                if (phdr.p_type != PT_LOAD) continue;
-                if (phdr.p_memsz > TASK_SIZE){
-                    error("application memory size exceeds task slot\n");
+                if (phdr.p_type != PT_LOAD || phdr.p_memsz == 0) continue;
+
+                /* load_task_img maps from e_entry through the last byte of BSS. */
+                if (phdr.p_vaddr < ehdr.e_entry) {
+                    error("%s: load segment starts below application entry\n", *files);
                 }
-                taskinfo[taskidx].mem_size=phdr.p_memsz;
+                uint64_t offset = phdr.p_vaddr - ehdr.e_entry;
+                if (offset >= TASK_SIZE || phdr.p_memsz > TASK_SIZE - offset) {
+                    error("%s: application memory size exceeds task slot\n", *files);
+                }
+                uint64_t end = offset + phdr.p_memsz;
+                if (end > taskinfo[taskidx].mem_size) {
+                    taskinfo[taskidx].mem_size = end;
+                }
                 /* write segment to the image */
                 write_segment(phdr, fp, app_img, &app_offset);
 
