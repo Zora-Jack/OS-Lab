@@ -4,6 +4,12 @@
 
 [Project 6 设计评审文档](docs/review/project6-design-review.md)
 
+## C-core 新增功能
+
+Shell 支持 `echo Hello > note` 覆盖写入和 `echo World >> note` 追加写入。用 `cat note` 查看结果，在双核环境执行 `exec test_echo` 运行专项测试。
+
+[AI 辅助开发记录（模型版本、原始提示词、代码与验证结果）](docs/project6-echo-ai.md) · [echo 测试手册](test/test_project6/test_echo.md)
+
 ## 构建与启动
 
 - 执行 `make image` 生成包含 Shell 和 `test/test_project6/` 下全部测试程序的 `1 GiB` 稀疏 QEMU 镜像（前 `512 MiB` 保留给内核、用户程序与 swap，后 `512 MiB` 预留给文件系统）。[构建配置](Makefile) · [镜像打包](tools/packimage.py) · [测试程序](test/test_project6)
@@ -55,4 +61,4 @@ inode 的时间字段使用内核 tick，创建时初始化，文件成功写入
 | 任务二 | 文件描述符表、`touch`/`cat`/`open`/`read`/`write`/`close`、`rwfile.c` 与重启持久化验证 | 已完成 |
 | A-core | 多级目录与相对路径、`ln`/`ls -l`/`rm`、间接索引大文件（≥ 128 MiB 空洞）与 `lseek` | 已完成 |
 | 任务三 | 页缓存、定时刷盘、写穿与写回、`/proc/sys/vm` 与 T7 冷启动验证 | 已实现 |
-| C-core 后续 | 大目录、dentry 哈希、对比评测与扩展功能 | 待完善 |
+| C-core 扩展 | 大目录、dentry 哈希、缓存对比评测、`echo` 覆盖与追加 | 已完成 QEMU 验证 |
